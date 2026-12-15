@@ -30,6 +30,8 @@ import java.time.format.DateTimeFormatter
 import java.util.Locale
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -50,6 +52,7 @@ open class MainActivity : ComponentActivity() {
     private var selected = emptySet<String>()
     private var draft = ""
     private var comparePeriods = false
+    private var localSession: Job? = null
     private val previewBack = object : OnBackPressedCallback(false) {
         override fun handleOnBackPressed() {
             isEnabled = false
@@ -79,6 +82,11 @@ open class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         if (::source.isInitialized && !previewBack.isEnabled) source.text = sourceLabel(reportSource)
+    }
+
+    override fun onStop() {
+        localSession?.cancel()
+        super.onStop()
     }
 
     private fun showForm() {
@@ -297,6 +305,48 @@ open class MainActivity : ComponentActivity() {
         }
         view.action("Edit selection") { previewBack.handleOnBackPressed() }
         view.panel().label(text)
+        view.action("Local MCP access") {
+            AlertDialog.Builder(this).setTitle("Start a local session?")
+                .setMessage("A client on this phone with the session token can read the report and its precise values and session times. Your question stays private. Access ends when HealthBridge leaves the screen or after ten minutes.")
+                .setPositiveButton("Start") { _, _ -> openSession(report) }
+                .setNegativeButton("Cancel", null).show()
+        }
+    }
+
+    private fun openSession(report: Report) {
+        if (localSession?.isActive == true) return
+        localSession = lifecycleScope.launch {
+            var session: PhoneMcp? = null
+            var dialog: AlertDialog? = null
+            try {
+                val local = withContext(Dispatchers.IO) { PhoneMcp(report) }
+                session = local
+                val url = local.start()
+                val details = LinearLayout(this@MainActivity).apply {
+                    orientation = LinearLayout.VERTICAL
+                    setPadding(dp(22), dp(12), dp(22), dp(14))
+                    hint("Streamable HTTP · 10 minutes")
+                    label(url)
+                    action("Copy server URL") { copySensitive(url, "Server URL") }
+                    action("Copy bearer token") { copySensitive(local.token, "Session token") }
+                    hint("Keep this screen visible. Use split screen to connect another app.")
+                }
+                dialog = AlertDialog.Builder(this@MainActivity).setTitle("Local MCP is active")
+                    .setView(details).setPositiveButton("Stop", null)
+                    .setOnDismissListener { localSession?.cancel() }.create()
+                dialog.window?.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+                dialog.show()
+                delay(10 * 60 * 1000L)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                toast("Local session unavailable. Try again.")
+            } finally {
+                dialog?.setOnDismissListener(null)
+                dialog?.dismiss()
+                session?.stop()
+            }
+        }
     }
 
     private fun toast(text: String) = Toast.makeText(this, text, Toast.LENGTH_SHORT).show()

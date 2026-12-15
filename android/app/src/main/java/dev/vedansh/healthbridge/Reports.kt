@@ -13,6 +13,11 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 internal const val ZEPP = "com.huami.watch.hmwatchmanager"
+internal fun reportSourceName(source: String) = when {
+    source == ZEPP -> "Zepp"
+    source.startsWith("com.android.healthconnect.phone.") -> "This phone"
+    else -> source
+}
 
 internal data class Metric(val key: String, val label: String, val unit: String = "")
 
@@ -171,7 +176,7 @@ internal class Report(val request: ReportRequest, val days: List<JSONObject>) {
     private val checked = days.first().getJSONArray("checked").strings().toSet()
     val observed = request.keys.filter { key -> days.any { it.getJSONObject("metrics").has(key) } }
     val missing = request.keys - checked
-    val empty = checked - observed
+    val empty = request.keys.intersect(checked) - observed
     private val captured = Instant.parse(days.first().getString("captured_at")).atZone(request.zone)
 
     private fun section(span: DateSpan, rows: List<JSONObject>) = buildString {
@@ -215,7 +220,7 @@ internal class Report(val request: ReportRequest, val days: List<JSONObject>) {
     }.trimEnd()
 
     fun text(): String = buildString {
-        val source = if (request.source == ZEPP) "Zepp" else request.source
+        val source = reportSourceName(request.source)
         appendLine("$source via Health Connect · ${request.zone.id}")
         appendLine("Read ${captured.toLocalDate()} at ${clock.format(captured)}")
         if (request.span.last == captured.toLocalDate()) appendLine("Today is still in progress.")

@@ -1,129 +1,305 @@
 package dev.vedansh.healthbridge
 
-import android.app.Activity
+import android.app.AlertDialog
+import android.app.DatePickerDialog
+import android.app.StatusBarManager
+import android.content.ActivityNotFoundException
+import android.content.ComponentName
 import android.content.Intent
-import android.graphics.Typeface
+import android.graphics.drawable.Icon
 import android.os.Bundle
-import android.view.WindowInsets
-import android.widget.*
+import android.text.InputType
+import android.view.View
+import android.view.WindowManager
+import android.view.inputmethod.EditorInfo
+import android.widget.Button
+import android.widget.CheckBox
+import android.widget.EditText
+import android.widget.LinearLayout
+import android.widget.TextView
+import android.widget.Toast
 import androidx.activity.ComponentActivity
+import androidx.activity.OnBackPressedCallback
 import androidx.health.connect.client.HealthConnectClient
 import androidx.health.connect.client.PermissionController
+import androidx.health.connect.client.permission.HealthPermission
 import androidx.lifecycle.lifecycleScope
-import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.util.Locale
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-internal fun Activity.page(): LinearLayout {
-    val padding = (20 * resources.displayMetrics.density).toInt()
-    val layout = LinearLayout(this).apply {
-        orientation = LinearLayout.VERTICAL
-        setPadding(padding, padding, padding, padding)
-    }
-    setContentView(ScrollView(this).apply {
-        addView(layout)
-        setOnApplyWindowInsetsListener { v, insets ->
-            val bars = insets.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout())
-            v.setPadding(bars.left, bars.top, bars.right, bars.bottom)
-            insets
-        }
-    })
-    return layout
-}
+private val displayDate = DateTimeFormatter.ofPattern("d MMM yyyy", Locale.ENGLISH)
 
-internal fun LinearLayout.label(text: String, size: Float = 16f) = TextView(context).also {
-    it.text = text
-    it.textSize = size
-    it.setPadding(0, 10, 0, 10)
-    if (size >= 20) it.setTypeface(null, Typeface.BOLD)
-    addView(it)
-}
-
-internal fun LinearLayout.action(title: String, run: () -> Unit) = Button(context).also {
-    it.text = title
-    it.isAllCaps = false
-    it.setOnClickListener { run() }
-    addView(it)
-}
-
-class PrivacyActivity : Activity() {
-    override fun onCreate(savedInstanceState: Bundle?) {
-        super.onCreate(savedInstanceState)
-        page().apply {
-            label("HealthBridge privacy", 24f)
-            label("HealthBridge reads the Health Connect categories you select. The source scan runs on your phone. It displays the apps and record types found in the selected period.")
-            label("When you enable sync, HealthBridge sends daily summaries and session times from your chosen source to your configured server. Its read credential lets a connected client retrieve those summaries. Turn off sync to stop future uploads. Existing copies on the server and in conversations have their own retention.")
-            action("Close") { finish() }
-        }
-    }
-}
-
-class MainActivity : ComponentActivity() {
+open class MainActivity : ComponentActivity() {
     private lateinit var client: HealthConnectClient
-    private lateinit var layout: LinearLayout
-    private lateinit var scan: Button
-    private lateinit var result: TextView
-    private var sources = arrayListOf<String>()
-    private val permissions = registerForActivityResult(
-        PermissionController.createRequestPermissionResultContract()
-    ) { scanSources() }
+    private lateinit var source: Button
+    private lateinit var topics: Button
+    private lateinit var dates: Button
+    private lateinit var customize: Button
+    private lateinit var question: EditText
+    private lateinit var status: TextView
+    private lateinit var preview: Button
+    private lateinit var compare: CheckBox
+    private lateinit var topic: Topic
+    private lateinit var span: DateSpan
+    private var selected = emptySet<String>()
+    private var draft = ""
+    private var comparePeriods = false
+    private val previewBack = object : OnBackPressedCallback(false) {
+        override fun handleOnBackPressed() {
+            isEnabled = false
+            showForm()
+        }
+    }
+    private val permissions = registerForActivityResult(PermissionController.createRequestPermissionResultContract()) {
+        if (it.isEmpty()) status.text = "Choose read access to use these dates and metrics."
+        else readReport()
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        layout = page()
-        layout.label("HealthBridge", 30f)
         if (HealthConnectClient.getSdkStatus(this) != HealthConnectClient.SDK_AVAILABLE) {
-            layout.label("Health Connect is unavailable. Check for updates in Android settings.")
+            page().label("Health Connect is unavailable. Check for an Android system update.")
             return
         }
         client = HealthConnectClient.getOrCreate(this)
-        layout.label("Sources on this phone", 20f)
-        layout.label("Check which apps wrote records in the last 30 calendar days. Only source names and data types appear here.")
-        layout.action("Choose read permissions") {
-            permissions.launch(categories.map { it.permission }.toSet())
-        }
-        scan = layout.action("Scan sources") { scanSources() }
-        layout.action("Synchronization settings") {
-            startActivity(Intent(this, SyncActivity::class.java).putStringArrayListExtra("sources", sources))
-        }
-        result = layout.label("Ready to scan.")
-        layout.action("Privacy") { startActivity(Intent(this, PrivacyActivity::class.java)) }
+        onBackPressedDispatcher.addCallback(this, previewBack)
+        draft = selectedQuestion(intent)
+        topic = inferTopic(draft)
+        selected = topic.keys
+        span = inferRange(draft, topic, LocalDate.now())
+        showForm()
     }
 
-    private fun scanSources() {
-        scan.isEnabled = false
-        result.text = "Scanning Health Connect…"
-        lifecycleScope.launch {
-            try {
-                val start = LocalDate.now().minusDays(29).atStartOfDay(ZoneId.systemDefault()).toInstant()
-                val inventory = withContext(Dispatchers.IO) { client.inventory(start, Instant.now()) }
-                sources = ArrayList(inventory.sources.keys)
-                result.text = buildString {
-                    inventory.sources.forEach { (source, metrics) ->
-                        val name = runCatching {
-                            packageManager.getApplicationLabel(packageManager.getApplicationInfo(source, 0)).toString()
-                        }.getOrDefault(source)
-                        appendLine(if (name == source) source else "$name ($source)")
-                        appendLine(metrics.joinToString(", "))
-                        if (source in inventory.stagedSleepSources) appendLine("Sleep stages present")
-                        appendLine()
-                    }
-                    if (inventory.sources.isEmpty()) appendLine("No sources observed in this scan.")
-                    if (inventory.empty.isNotEmpty()) appendLine("No records in this period: " + inventory.empty.joinToString(", "))
-                    if (inventory.denied.isNotEmpty()) appendLine("Permission needed: " + inventory.denied.joinToString(", "))
-                    if (inventory.failed.isNotEmpty()) appendLine("Could not read: " + inventory.failed.joinToString(", "))
-                }.trim()
-            } catch (e: CancellationException) {
-                throw e
-            } catch (_: Exception) {
-                result.text = "Scan interrupted. Check Health Connect access and try again."
-            } finally {
-                scan.isEnabled = true
+    override fun onResume() {
+        super.onResume()
+        if (::source.isInitialized && !previewBack.isEnabled) source.text = sourceLabel(reportSource)
+    }
+
+    private fun showForm() {
+        val view = page()
+        view.label("HealthBridge", 30f)
+        view.hint("Read a report from Health Connect on this phone.")
+        val options = view.panel()
+        options.label("Source")
+        source = options.action(sourceLabel(reportSource)) {
+            startActivity(Intent(this, SourcesActivity::class.java))
+        }
+        options.label("Report")
+        topics = options.action(topic.title) { chooseTopic() }
+        customize = options.action("Choose metrics") { chooseMetrics() }
+        options.label("Dates")
+        dates = options.action("") { chooseDates() }
+        compare = CheckBox(this).apply {
+            text = "Compare with the previous period"
+            isChecked = comparePeriods
+            minHeight = dp(48)
+            options.addView(this)
+        }
+        updateLabels()
+        question = EditText(this).apply {
+            hint = "Add a question (optional)"
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES or InputType.TYPE_TEXT_FLAG_MULTI_LINE
+            imeOptions = imeOptions or EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING
+            importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO
+            isSaveEnabled = false
+            maxLines = 4
+            setText(draft)
+            view.addView(this)
+        }
+        preview = view.action("Preview report", primary = true) { readReport() }
+        status = view.hint("Only the selected data will appear in the preview.")
+        view.action("Settings") { showSettings() }
+    }
+
+    private fun updateLabels() {
+        dates.text = if (span.length == 1L) span.first.format(displayDate)
+            else "${span.first.format(displayDate)} – ${span.last.format(displayDate)}"
+        topics.text = topic.title
+        customize.visibility = if (topic == Topic.CUSTOM) View.VISIBLE else View.GONE
+        customize.text = "${selected.size} metrics selected"
+    }
+
+    private fun chooseTopic() {
+        val entries = Topic.entries
+        AlertDialog.Builder(this).setTitle("Report")
+            .setItems(entries.map { it.title }.toTypedArray()) { _, index ->
+                val next = entries[index]
+                if (next == Topic.CUSTOM) {
+                    chooseMetrics()
+                } else {
+                    topic = next
+                    selected = next.keys
+                    span = inferRange(question.text.toString(), topic, LocalDate.now())
+                    updateLabels()
+                }
+            }.show()
+    }
+
+    private fun chooseMetrics() {
+        val available = metrics.values.toList()
+        val checked = BooleanArray(available.size) { available[it].key in selected }
+        AlertDialog.Builder(this).setTitle("Include in report")
+            .setMultiChoiceItems(available.map { it.label }.toTypedArray(), checked) { _, index, on ->
+                checked[index] = on
+            }.setPositiveButton("Apply") { _, _ ->
+                val chosen = available.filterIndexed { i, _ -> checked[i] }.mapTo(linkedSetOf()) { it.key }
+                if (chosen.isNotEmpty()) {
+                    topic = Topic.CUSTOM
+                    selected = chosen
+                    updateLabels()
+                } else {
+                    status.text = "Choose at least one metric."
+                }
+            }.setNegativeButton("Cancel", null).show()
+    }
+
+    private fun chooseDates() {
+        val today = LocalDate.now()
+        val yesterday = today.minusDays(1)
+        val choices = linkedMapOf(
+            "Today" to DateSpan(today, today),
+            "Yesterday" to DateSpan(yesterday, yesterday),
+            "Last 7 days" to DateSpan(today.minusDays(6), today),
+            "Last 7 full days" to DateSpan(today.minusDays(7), yesterday),
+            "Last 30 days" to DateSpan(today.minusDays(29), today),
+        )
+        AlertDialog.Builder(this).setTitle("Dates")
+            .setItems((choices.keys + "Custom dates").toTypedArray()) { _, index ->
+                if (index == choices.size) customDates()
+                else {
+                    span = choices.values.elementAt(index)
+                    updateLabels()
+                }
+            }.show()
+    }
+
+    private fun customDates() {
+        val today = LocalDate.now()
+        fun pick(title: String, initial: LocalDate, min: LocalDate?, max: LocalDate, done: (LocalDate) -> Unit) {
+            val zone = ZoneId.systemDefault()
+            val dialog = DatePickerDialog(this, { _, y, m, d -> done(LocalDate.of(y, m + 1, d)) },
+                initial.year, initial.monthValue - 1, initial.dayOfMonth)
+            dialog.setTitle(title)
+            dialog.datePicker.maxDate = max.atStartOfDay(zone).toInstant().toEpochMilli()
+            if (min != null) dialog.datePicker.minDate = min.atStartOfDay(zone).toInstant().toEpochMilli()
+            dialog.show()
+        }
+        pick("First day", span.first, null, today) { start ->
+            val limit = minOf(today, start.plusDays(30))
+            pick("Last day", span.last.coerceIn(start, limit), start, limit) { end ->
+                span = DateSpan(start, end)
+                updateLabels()
             }
         }
     }
+
+    private fun showSettings() {
+        val actions = linkedMapOf<String, () -> Unit>(
+            "Sources and permissions" to { startActivity(Intent(this, SourcesActivity::class.java)) },
+            "Add Quick Settings tile" to { addTile() },
+            "Optional server sync" to {
+                startActivity(Intent(this, SyncActivity::class.java)
+                    .putStringArrayListExtra("sources", arrayListOf(reportSource)))
+            },
+            "Privacy" to { startActivity(Intent(this, PrivacyActivity::class.java)) },
+        )
+        AlertDialog.Builder(this).setTitle("Settings").setItems(actions.keys.toTypedArray()) { _, i ->
+            actions.values.elementAt(i).invoke()
+        }.show()
+    }
+
+    private fun addTile() {
+        getSystemService(StatusBarManager::class.java).requestAddTileService(
+            ComponentName(this, ReportTile::class.java), getString(R.string.app_name),
+            Icon.createWithResource(this, R.drawable.bridge), mainExecutor,
+        ) { result ->
+            status.text = when (result) {
+                StatusBarManager.TILE_ADD_REQUEST_RESULT_TILE_ADDED -> "HealthBridge added to Quick Settings."
+                StatusBarManager.TILE_ADD_REQUEST_RESULT_TILE_ALREADY_ADDED -> "The tile is already in Quick Settings."
+                else -> "You can also add the tile by editing Quick Settings."
+            }
+        }
+    }
+
+    private fun readReport() {
+        if (!preview.isEnabled) return
+        preview.isEnabled = false
+        status.text = "Reading Health Connect…"
+        draft = question.text.toString()
+        comparePeriods = compare.isChecked
+        val req = ReportRequest(reportSource, ZoneId.systemDefault(), span, selected, comparePeriods)
+        val buttons = listOf(topics, customize, dates, source, question, compare)
+        buttons.forEach { it.isEnabled = false }
+        lifecycleScope.launch {
+            try {
+                val grants = client.permissionController.getGrantedPermissions()
+                if (categories.none { it.permission in grants }) {
+                    permissions.launch(categories.mapTo(mutableSetOf()) { it.permission })
+                    return@launch
+                }
+                val report = withContext(Dispatchers.IO) { client.report(req) }
+                if (report.observed.isEmpty()) {
+                    status.text = "No matching observations. Check the dates, source and read permissions."
+                } else {
+                    showPreview(report)
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: NeedsHistory) {
+                AlertDialog.Builder(this@MainActivity).setTitle("Read earlier records?")
+                    .setMessage("This report includes older dates. Android can grant access to your Health Connect history.")
+                    .setNegativeButton("Cancel", null)
+                    .setPositiveButton("Choose access") { _, _ ->
+                        permissions.launch(setOf(HealthPermission.PERMISSION_READ_HEALTH_DATA_HISTORY))
+                    }.show()
+            } catch (_: IllegalArgumentException) {
+                status.text = "Check the selected metrics and read permissions in Sources."
+            } catch (_: Exception) {
+                status.text = "The read was interrupted. Check Health Connect access and retry."
+            } finally {
+                preview.isEnabled = true
+                buttons.forEach { it.isEnabled = true }
+            }
+        }
+    }
+
+    private fun showPreview(report: Report) {
+        val text = listOf(draft, report.text()).filter { it.isNotBlank() }.joinToString("\n\n")
+        val view = page()
+        previewBack.isEnabled = true
+        view.label("Review report", 28f)
+        view.hint("This is the exact text that will be shared.")
+        val target = BuildConfig.SHARE_PACKAGE
+        val caller = insertTarget()
+        if (caller != null) {
+            view.action("Insert into $caller", primary = true) { insertText(text) }
+        } else {
+            val label = if (target.isEmpty()) "Share report" else "Open in ${sourceLabel(target)}"
+            view.action(label, primary = true) {
+                val send = shareIntent(text)
+                try {
+                    startActivity(if (target.isEmpty()) Intent.createChooser(send, "Share report") else send)
+                } catch (_: ActivityNotFoundException) {
+                    toast("The selected app is unavailable. Copy the report to paste it in an existing chat.")
+                }
+            }
+        }
+        view.action("Copy for an existing chat") {
+            copySensitive(text, "Health report")
+            toast("Report copied. Paste it into your chat.")
+            if (this is ReportActivity) finish()
+        }
+        view.action("Edit selection") { previewBack.handleOnBackPressed() }
+        view.panel().label(text)
+    }
+
+    private fun toast(text: String) = Toast.makeText(this, text, Toast.LENGTH_SHORT).show()
 }
+
+class ReportActivity : MainActivity()

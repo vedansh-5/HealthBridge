@@ -11,6 +11,7 @@ import java.time.Duration
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
+import java.time.temporal.ChronoUnit
 import kotlin.reflect.KClass
 import org.json.JSONArray
 import org.json.JSONObject
@@ -42,7 +43,7 @@ private class DailyValues {
     }
 }
 
-private class Window(val zone: ZoneId, val days: Map<LocalDate, DailyValues>) {
+private class Window(val zone: ZoneId, val days: Map<LocalDate, DailyValues>, val byWakeDay: Boolean) {
     fun at(time: Instant) = days[time.atZone(zone).toLocalDate()]
 
     fun point(time: Instant, key: String, v: Double) {
@@ -90,7 +91,8 @@ private val rawReaders = listOf(
             }
             value.put("stages_ms", ms)
         }
-        w.at(r.startTime)?.session("sleep", value)
+        val attribution = if (w.byWakeDay) r.endTime else r.startTime
+        w.at(attribution)?.session("sleep", value)
     },
     raw<ExerciseSessionRecord>("workouts") { r, w ->
         val kind = exerciseNames[r.exerciseType] ?: "type_${r.exerciseType}"
@@ -141,26 +143,31 @@ private val heartMetrics = setOf(HeartRateRecord.BPM_AVG, HeartRateRecord.BPM_MI
 
 internal suspend fun HealthConnectClient.snapshots(
     source: String, zone: ZoneId, first: LocalDate, last: LocalDate, granted: Set<String>,
+    requested: Set<String>? = null,
+    sleepByWakeDay: Boolean = false,
 ): List<JSONObject> {
+    require(ChronoUnit.DAYS.between(first, last) in 0..61)
     val captured = Instant.now()
     val days = generateSequence(first) { it.plusDays(1) }.takeWhile { it <= last }.associateWith { DailyValues() }
-    val window = Window(zone, days)
+    val window = Window(zone, days, sleepByWakeDay)
     val allowed = categories.filter { it.permission in granted }.map { it.type }.toSet()
     val checked = mutableListOf<String>()
     val origins = setOf(DataOrigin(source))
     val start = first.atStartOfDay(zone).toInstant()
     val end = last.plusDays(1).atStartOfDay(zone).toInstant()
-    for (reader in rawReaders.filter { it.type in allowed }) {
-        checked.addAll(reader.keys)
-        // A series can cross midnight. Include preceding records and assign each sample by its own timestamp.
+    fun wanted(key: String) = requested == null || key in requested
+    for (reader in rawReaders.filter { it.type in allowed && it.keys.any(::wanted) }) {
+        checked.addAll(reader.keys.filter(::wanted))
+        // Interval reads are indexed by start time. Include the night before the first wake date.
         val series = reader.type == PowerRecord::class || reader.type == SpeedRecord::class
-        val readStart = if (series) first.minusDays(1).atStartOfDay(zone).toInstant() else start
+        val overnight = sleepByWakeDay && reader.type == SleepSessionRecord::class
+        val readStart = if (series || overnight) first.minusDays(1).atStartOfDay(zone).toInstant() else start
         forEachRecord(reader.type, readStart, end, origins) { reader.add(it, window) }
     }
-    val activeTotals = totals.filter { it.type in allowed }
+    val activeTotals = totals.filter { it.type in allowed && wanted(it.key) }
     checked.addAll(activeTotals.map { it.key })
     val aggregateMetrics = activeTotals.map { it.metric }.toMutableSet()
-    val heart = HeartRateRecord::class in allowed
+    val heart = HeartRateRecord::class in allowed && wanted("heart_rate_bpm")
     if (heart) {
         aggregateMetrics.addAll(heartMetrics)
         checked.add("heart_rate_bpm")
@@ -184,7 +191,9 @@ internal suspend fun HealthConnectClient.snapshots(
                 }
             }
         }
-        values.samples.forEach { (key, v) -> values.readings.put(key, JSONObject().put("stats", v.json())) }
+        values.samples.filterKeys(::wanted).forEach { (key, v) ->
+            values.readings.put(key, JSONObject().put("stats", v.json()))
+        }
         JSONObject().put("version", 1).put("source", source).put("zone", zone.id)
             .put("day", date.toString()).put("captured_at", captured.toString())
             .put("checked", JSONArray(checked)).put("metrics", values.readings)

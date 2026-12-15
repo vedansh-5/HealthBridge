@@ -1,0 +1,16 @@
+<resources>
+    <color name="page">#101B19</color>
+    <color name="card">#1C2B29</color>
+    <color name="ink">#EBF5F2</color>
+    <color name="muted">#AEC6C0</color>
+    <color name="accent">#80DDC8</color>
+    <color name="on_accent">#073A31</color>
+    <color name="tint">#263F3B</color>
+    <style name="AppTheme" parent="android:style/Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/page</item>
+        <item name="android:colorAccent">@color/accent</item>
+        <item name="android:fontFamily">sans-serif</item>
+        <item name="android:textColorPrimary">@color/ink</item>
+        <item name="android:textColorSecondary">@color/muted</item>
+    </style>
+</resources>

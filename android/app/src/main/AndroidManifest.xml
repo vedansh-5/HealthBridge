@@ -1,5 +1,6 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.HIDE_OVERLAY_WINDOWS" />
     <uses-permission android:name="android.permission.health.READ_STEPS" />
     <uses-permission android:name="android.permission.health.READ_DISTANCE" />
     <uses-permission android:name="android.permission.health.READ_FLOORS_CLIMBED" />
@@ -33,15 +34,38 @@
     <queries>
         <package android:name="com.google.android.apps.healthdata" />
         <package android:name="com.huami.watch.hmwatchmanager" />
+        <intent>
+            <action android:name="android.intent.action.SEND" />
+            <data android:mimeType="text/plain" />
+        </intent>
     </queries>
-    <application android:label="HealthBridge" android:theme="@android:style/Theme.Material.Light.NoActionBar"
-        android:allowBackup="false" android:usesCleartextTraffic="false">
+    <application android:label="@string/app_name" android:theme="@style/AppTheme"
+        android:icon="@drawable/launcher" android:allowBackup="false"
+        android:dataExtractionRules="@xml/extraction_rules" android:usesCleartextTraffic="false">
         <activity android:name=".MainActivity" android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+        <activity android:name=".ReportActivity" android:label="@string/app_name"
+            android:exported="true" android:excludeFromRecents="true"
+            android:windowSoftInputMode="adjustResize">
+            <intent-filter>
+                <action android:name="android.intent.action.PROCESS_TEXT" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/plain" />
+            </intent-filter>
+        </activity>
+        <activity android:name=".SourcesActivity" android:exported="false" />
+        <service android:name=".ReportTile" android:exported="true"
+            android:label="@string/app_name" android:icon="@drawable/bridge"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+            <meta-data android:name="android.service.quicksettings.TOGGLEABLE_TILE" android:value="false" />
+        </service>
         <activity android:name=".PrivacyActivity" android:exported="false" />
         <activity android:name=".SyncActivity" android:exported="false" />
         <activity-alias android:name=".ViewPermissionUsageActivity" android:targetActivity=".PrivacyActivity"

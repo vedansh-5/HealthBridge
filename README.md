@@ -50,7 +50,7 @@ The file is plain text. Anyone with access to it can read the report, and the pr
 | Sleep | Session times, time recorded asleep, light, deep, REM and awake stages |
 | Recovery | Resting heart rate, heart rate variability (RMSSD), respiratory rate and oxygen saturation |
 | Activity | Steps, distance, elevation, active energy and total energy |
-| Workouts | Session type, elapsed time, speed and power summaries |
+| Workouts | Session type, elapsed time, recorded exercises, repetitions, lap counts, speed and power summaries |
 | Body | Weight, height, fat percentage, lean mass and body water |
 | Other readings | Heart rate, VO₂ max, blood pressure, temperature, glucose and nutrition |
 
@@ -65,17 +65,24 @@ Both modes use the [Model Context Protocol](https://modelcontextprotocol.io/) ov
 | Scope | One reviewed report | Synced daily summaries |
 | Start | **Review report → ⋮ → Local MCP access** | [Configure the service](server/README.md), then enable sync on Android |
 | Client | Same-device HTTP client with bearer support | A private stdio client or HTTPS with a read token or OAuth |
-| Tools | `list_metrics`, `read_daily_metric`, `get_report` | `list_metrics`, `read_daily_metric`, `compare_periods` |
+| Tools | `list_metrics`, `read_daily_metric`, `get_report` | Discovery, daily readings, comparisons, daily overview, recovery trends and workouts |
 
 The phone listens on a random loopback port and creates a new bearer token each time. Keep the session visible in split screen. It closes after ten minutes, when you stop it or when HealthBridge leaves the screen. Your question stays out of tool responses.
 
 A cloud client cannot reach the phone’s loopback address. The [private Linux service](server/README.md#private-linux-service) supports a stdio tunnel without a public web endpoint. For clients without custom MCP support, use the reviewed text or linked report.
 
+Try these questions after connecting a client to the [server tools](server/README.md#read-a-report).
+
+- Which metrics were recorded in the past month?
+- How did my recorded sleep, resting pulse and HRV change between the past two full weeks?
+- Which gym sessions have individual exercises and repetitions?
+- What was recorded yesterday, and which readings were missing?
+
 ## Privacy
 
 - Health Connect access is read-only. The app never connects to a watch or changes Bluetooth pairing.
 - Reports stay in memory until you choose to share or link a file. Clipboard copies carry Android’s sensitive-content flag. The receiving app can retain shared text.
-- Server sync starts off. If enabled, it uploads daily summaries and session times for the selected source. The upload credential is protected by Android Keystore.
+- Server sync starts off. If enabled, it uploads daily summaries, session times and available workout segments for the selected source. GPS routes, session titles and notes stay out. The upload credential is protected by Android Keystore.
 - Turning sync off stops further transfers. Copies already sent remain at their destination. Revoke Health Connect access in Android settings at any time.
 - Keep exported reports, screenshots of real data, keys and local configuration out of version control.
 

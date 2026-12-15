@@ -1,5 +1,6 @@
 package dev.vedansh.healthbridge
 
+import androidx.health.connect.client.records.ExerciseSegment
 import androidx.health.connect.client.records.ExerciseSessionRecord
 import androidx.health.connect.client.records.HeartRateRecord
 import androidx.health.connect.client.records.HeartRateVariabilityRmssdRecord
@@ -46,7 +47,9 @@ class ReaderTest {
                     SleepSessionRecord.Stage(midnight, finish, SleepSessionRecord.STAGE_TYPE_LIGHT),
                 )),
             ExerciseSessionRecord(finish, null, finish.plusSeconds(3600), null, Metadata.manualEntry(),
-                ExerciseSessionRecord.EXERCISE_TYPE_STRENGTH_TRAINING, title = "private title"),
+                ExerciseSessionRecord.EXERCISE_TYPE_STRENGTH_TRAINING, title = "private title",
+                notes = "private note", segments = listOf(ExerciseSegment(finish, finish.plusSeconds(30),
+                    ExerciseSegment.EXERCISE_SEGMENT_TYPE_BENCH_PRESS, 8))),
         ))
         client.setPackageName("example.other")
         client.insertRecords(listOf(ExerciseSessionRecord(finish, null, finish.plusSeconds(3600), null,
@@ -60,6 +63,10 @@ class ReaderTest {
         val workouts = values.getJSONObject("workouts").getJSONArray("sessions")
         assertEquals(1, workouts.length())
         assertEquals("strength_training", workouts.getJSONObject(0).getString("type"))
+        val part = workouts.getJSONObject(0).getJSONArray("segments").getJSONObject(0)
+        assertEquals("bench_press", part.getString("type"))
+        assertEquals(8, part.getInt("repetitions"))
+        assertEquals(30_000L, part.getLong("duration_ms"))
         val inventory = client.inventory(start, finish.plusSeconds(3700))
         assertEquals(setOf(source), inventory.stagedSleepSources)
         assertTrue("Workouts" in inventory.sources.getValue("example.other"))

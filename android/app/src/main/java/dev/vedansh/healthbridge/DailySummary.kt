@@ -73,9 +73,11 @@ private fun stageName(type: Int) = when (type) {
 }
 
 // Public SDK constants cover all workout types, including types added in later releases.
-private val exerciseNames = ExerciseSessionRecord::class.java.fields
-    .filter { it.name.startsWith("EXERCISE_TYPE_") && it.type == Int::class.javaPrimitiveType }
-    .associate { it.getInt(null) to it.name.removePrefix("EXERCISE_TYPE_").lowercase() }
+private fun names(type: Class<*>, prefix: String) = type.fields
+    .filter { it.name.startsWith(prefix) && it.type == Int::class.javaPrimitiveType }
+    .associate { it.getInt(null) to it.name.removePrefix(prefix).lowercase() }
+private val exerciseNames = names(ExerciseSessionRecord::class.java, "EXERCISE_TYPE_")
+private val segmentNames = names(ExerciseSegment::class.java, "EXERCISE_SEGMENT_TYPE_")
 
 private fun session(start: Instant, end: Instant, type: String) = JSONObject()
     .put("start", start.toString()).put("end", end.toString()).put("type", type)
@@ -96,7 +98,22 @@ private val rawReaders = listOf(
     },
     raw<ExerciseSessionRecord>("workouts") { r, w ->
         val kind = exerciseNames[r.exerciseType] ?: "type_${r.exerciseType}"
-        w.at(r.startTime)?.session("workouts", session(r.startTime, r.endTime, kind))
+        val value = session(r.startTime, r.endTime, kind)
+        if (r.laps.isNotEmpty()) value.put("lap_count", r.laps.size)
+        if (r.segments.isNotEmpty()) {
+            val parts = JSONArray()
+            // Do not upload GPS coordinates, free-form titles or notes.
+            for (part in r.segments.take(256)) {
+                val type = segmentNames[part.segmentType] ?: "type_${part.segmentType}"
+                val row = JSONObject().put("type", type)
+                    .put("duration_ms", Duration.between(part.startTime, part.endTime).toMillis())
+                if (part.repetitions > 0) row.put("repetitions", part.repetitions)
+                parts.put(row)
+            }
+            value.put("segments", parts)
+            if (parts.length() < r.segments.size) value.put("omitted_segments", r.segments.size - parts.length())
+        }
+        w.at(r.startTime)?.session("workouts", value)
     },
     point<RestingHeartRateRecord>("resting_heart_rate_bpm") { it.time to it.beatsPerMinute.toDouble() },
     point<HeartRateVariabilityRmssdRecord>("hrv_rmssd_ms") { it.time to it.heartRateVariabilityMillis },

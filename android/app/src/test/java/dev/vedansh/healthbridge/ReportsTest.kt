@@ -63,6 +63,24 @@ class ReportsTest {
         assertTrue(result.contains("Today is still in progress"))
     }
 
+    @Test fun workoutOnlyReportsAvailableDetails() {
+        val request = ReportRequest(ZEPP, zone, DateSpan(today, today), setOf("workouts"))
+        val session = JSONObject().put("type", "strength_training").put("start", "2025-01-31T02:00:00Z")
+            .put("end", "2025-01-31T03:00:00Z")
+        val workouts = JSONObject().put("sessions", JSONArray().put(session))
+        val report = Report(request, listOf(day(today, listOf("workouts"), JSONObject().put("workouts", workouts))))
+        assertTrue(report.text().contains("strength training"))
+        assertFalse(report.text().contains("reps"))
+        session.put("lap_count", 2).put("segments", JSONArray()
+            .put(JSONObject().put("type", "bench_press").put("duration_ms", 30_000).put("repetitions", 8))
+            .put(JSONObject().put("type", "rest").put("duration_ms", 45_000)))
+        val text = report.text()
+        assertTrue(text.contains("2 laps"))
+        assertTrue(text.contains("bench press · 8 reps · 30 s"))
+        assertTrue(text.contains("rest · 45 s"))
+        assertFalse(text.contains("0 reps"))
+    }
+
     @Test fun selectionAndDateLimits() {
         assertEquals(Topic.GYM, inferTopic("What did I do at the gym?"))
         assertEquals(Topic.SLEEP, inferTopic("How did I sleep last night?"))

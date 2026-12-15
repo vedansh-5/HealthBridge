@@ -143,7 +143,21 @@ private fun sessionLine(session: JSONObject, zone: ZoneId): String {
     val hours = "${timeFormat.format(start)}–${timeFormat.format(end)}"
     val duration = sessionDuration(session)
     val kind = session.getString("type")
-    if (kind != "sleep") return "${kind.replace('_', ' ')} · $hours · ${elapsed(duration)}"
+    if (kind != "sleep") return buildString {
+        append("${kind.replace('_', ' ')} · $hours · ${elapsed(duration)}")
+        val laps = session.optInt("lap_count")
+        if (laps > 0) append(" · $laps ${if (laps == 1) "lap" else "laps"}")
+        val parts = session.optJSONArray("segments")?.objects().orEmpty()
+        for (part in parts.take(30)) {
+            append("\n  ${part.getString("type").replace('_', ' ')}")
+            val reps = part.optInt("repetitions")
+            if (reps > 0) append(" · $reps ${if (reps == 1) "rep" else "reps"}")
+            val ms = part.getLong("duration_ms")
+            if (ms > 0) append(" · ${if (ms < 60_000) "${number(ms / 1000.0)} s" else elapsed(ms)}")
+        }
+        val omitted = session.optInt("omitted_segments") + (parts.size - 30).coerceAtLeast(0)
+        if (omitted > 0) append("\n  $omitted additional segments omitted")
+    }
     val stages = session.optJSONObject("stages_ms")
         ?: return "Sleep session · $hours · ${elapsed(duration)} elapsed · stages unavailable"
     val parts = stageLabels.mapNotNull { (key, name) ->

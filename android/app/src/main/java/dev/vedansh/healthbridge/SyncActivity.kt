@@ -23,7 +23,7 @@ import kotlinx.coroutines.withContext
 class SyncActivity : ComponentActivity() {
     private lateinit var prefs: SyncSettings
     private lateinit var client: HealthConnectClient
-    private lateinit var enabled: Switch
+    private lateinit var enabled: com.google.android.material.materialswitch.MaterialSwitch
     private lateinit var source: AutoCompleteTextView
     private lateinit var endpoint: EditText
     private lateinit var secret: EditText
@@ -43,7 +43,7 @@ class SyncActivity : ComponentActivity() {
         prefs = SyncSettings(this)
         client = HealthConnectClient.getOrCreate(this)
         val view = page()
-        view.label("Synchronization", 26f)
+        view.topBar("Server sync", back = { finish() })
         view.label("Only the selected source is uploaded. The server receives daily totals, sample summaries, and sleep and workout sessions. The reporting time zone is ${prefs.zone.id}.")
         view.label("Health Connect source")
         val sources = intent.getStringArrayListExtra("sources").orEmpty()
@@ -64,7 +64,11 @@ class SyncActivity : ComponentActivity() {
         start = field(view, "First date to sync", "YYYY-MM-DD", prefs.first.toString())
         view.action("Choose background and history access") { requestSyncPermissions() }
         view.label("With background access, sync runs about every six hours when connected and the battery is sufficient. Older corrections can be refreshed from the first date.")
-        enabled = Switch(this).also { it.text = "Enable synchronization"; view.addView(it) }
+        enabled = com.google.android.material.materialswitch.MaterialSwitch(this).also {
+            it.text = "Enable synchronization"
+            it.minHeight = dp(56)
+            view.addView(it)
+        }
         sync = view.action("Sync now") { runSync(false) }
         rebuild = view.action("Refresh from first date") { runSync(true) }
         status = view.label(prefs.status)

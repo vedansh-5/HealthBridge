@@ -27,7 +27,7 @@ class SourcesActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         layout = page()
-        layout.label("Health Connect", 28f)
+        layout.topBar("Health Connect", back = { finish() })
         if (HealthConnectClient.getSdkStatus(this) != HealthConnectClient.SDK_AVAILABLE) {
             layout.label("Health Connect is unavailable. Check for updates in Android settings.")
             return

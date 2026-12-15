@@ -45,6 +45,7 @@ dependencies {
     implementation("androidx.health.connect:connect-client:1.1.0")
     implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.9.1")
     implementation("androidx.work:work-runtime-ktx:2.10.2")
+    implementation("com.google.android.material:material:1.13.0")
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
     implementation("io.modelcontextprotocol:kotlin-sdk-server:0.10.0")
     implementation("io.ktor:ktor-server-cio:3.2.3")

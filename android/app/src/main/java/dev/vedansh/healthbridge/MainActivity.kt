@@ -1,6 +1,6 @@
 package dev.vedansh.healthbridge
 
-import android.app.AlertDialog
+import androidx.appcompat.app.AlertDialog
 import android.app.DatePickerDialog
 import android.app.StatusBarManager
 import android.content.ActivityNotFoundException
@@ -13,7 +13,15 @@ import android.view.View
 import android.view.WindowManager
 import android.view.inputmethod.EditorInfo
 import android.widget.Button
-import android.widget.CheckBox
+import android.view.Gravity
+import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
+import com.google.android.material.dialog.MaterialAlertDialogBuilder
+import com.google.android.material.materialswitch.MaterialSwitch
+import com.google.android.material.textfield.TextInputEditText
+import com.google.android.material.textfield.TextInputLayout
+import com.google.android.material.button.MaterialButton
+import com.google.android.material.button.MaterialButtonToggleGroup
+import com.google.android.material.R as Material
 import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.TextView
@@ -39,14 +47,18 @@ private val displayDate = DateTimeFormatter.ofPattern("d MMM yyyy", Locale.ENGLI
 
 open class MainActivity : ComponentActivity() {
     private lateinit var client: HealthConnectClient
-    private lateinit var source: Button
-    private lateinit var topics: Button
-    private lateinit var dates: Button
+    private lateinit var source: OptionRow
+    private lateinit var topics: OptionRow
+    private lateinit var dates: OptionRow
     private lateinit var customize: Button
     private lateinit var question: EditText
     private lateinit var status: TextView
     private lateinit var preview: Button
-    private lateinit var compare: CheckBox
+    private lateinit var compare: MaterialSwitch
+    private lateinit var comparison: TextView
+    private lateinit var periods: MaterialButtonToggleGroup
+    private var periodButtons = emptyMap<Int, MaterialButton>()
+    private var dateChosen = false
     private lateinit var topic: Topic
     private lateinit var span: DateSpan
     private var selected = emptySet<String>()
@@ -91,51 +103,109 @@ open class MainActivity : ComponentActivity() {
 
     private fun showForm() {
         val view = page()
-        view.label("HealthBridge", 30f)
-        view.hint("Read a report from Health Connect on this phone.")
-        val options = view.panel()
-        options.label("Source")
-        source = options.action(sourceLabel(reportSource)) {
+        view.topBar(settings = ::showSettings)
+        view.space(10)
+        view.label("New report", 30f)
+        val options = view.panel(padded = false)
+        source = options.option("Data source", R.drawable.ic_source, sourceLabel(reportSource)) {
             startActivity(Intent(this, SourcesActivity::class.java))
         }
-        options.label("Report")
-        topics = options.action(topic.title) { chooseTopic() }
-        customize = options.action("Choose metrics") { chooseMetrics() }
-        options.label("Dates")
-        dates = options.action("") { chooseDates() }
-        compare = CheckBox(this).apply {
-            text = "Compare with the previous period"
-            isChecked = comparePeriods
-            minHeight = dp(48)
+        options.divider()
+        topics = options.option("Report", R.drawable.ic_chart, topic.title) { chooseTopic() }
+        customize = options.action("Choose metrics", icon = R.drawable.ic_tune) { chooseMetrics() }
+        options.divider()
+        dates = options.option("Dates", R.drawable.ic_calendar, "") { chooseDates() }
+        periods = MaterialButtonToggleGroup(this).apply {
+            isSingleSelection = true
+            isSelectionRequired = false
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, WRAP_CONTENT).apply {
+                marginStart = dp(16)
+                marginEnd = dp(16)
+                topMargin = dp(2)
+                bottomMargin = dp(10)
+            }
             options.addView(this)
         }
+        periodButtons = listOf(1, 7, 30).associateWith { days ->
+            MaterialButton(this, null, Material.attr.materialButtonOutlinedStyle).apply {
+                id = View.generateViewId()
+                text = if (days == 1) "Today" else "$days days"
+                minHeight = dp(48)
+                setPadding(dp(2), dp(6), dp(2), dp(6))
+                isAllCaps = false
+                periods.addView(this, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
+                setOnClickListener {
+                    val today = LocalDate.now()
+                    span = DateSpan(today.minusDays(days - 1L), today)
+                    dateChosen = true
+                    updateLabels()
+                }
+            }
+        }
+        options.divider()
+        val toggle = options.row().apply {
+            setPadding(dp(16), dp(12), dp(16), dp(12))
+        }
+        val captions = toggle.column().apply { layoutParams = LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f) }
+        captions.label("Compare periods").setPadding(0, 0, 0, 0)
+        comparison = captions.hint("").apply { setPadding(0, 0, 0, 0) }
+        compare = MaterialSwitch(this).apply {
+            isChecked = comparePeriods
+            minHeight = dp(48)
+            toggle.addView(this, WRAP_CONTENT, WRAP_CONTENT)
+        }
+        toggle.setOnClickListener { if (compare.isEnabled) compare.toggle() }
+        toggle.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
         updateLabels()
-        question = EditText(this).apply {
+        view.space(16)
+        val questionBox = TextInputLayout(this, null, Material.attr.textInputOutlinedStyle).apply {
             hint = "Add a question (optional)"
+            boxBackgroundMode = TextInputLayout.BOX_BACKGROUND_OUTLINE
+            setBoxCornerRadii(dp(14).toFloat(), dp(14).toFloat(), dp(14).toFloat(), dp(14).toFloat())
+            view.addView(this)
+        }
+        question = TextInputEditText(questionBox.context).apply {
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES or InputType.TYPE_TEXT_FLAG_MULTI_LINE
             imeOptions = imeOptions or EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING
             importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO
             isSaveEnabled = false
             maxLines = 4
+            filters = arrayOf(android.text.InputFilter.LengthFilter(3000))
             setText(draft)
-            view.addView(this)
+            questionBox.addView(this)
         }
-        preview = view.action("Preview report", primary = true) { readReport() }
-        status = view.hint("Only the selected data will appear in the preview.")
-        view.action("Settings") { showSettings() }
+        view.space(6)
+        preview = view.action("Preview report", primary = true, icon = R.drawable.ic_preview) { readReport() }
+        view.space(6)
+        status = view.hint("Review the text before sharing.").apply {
+            gravity = Gravity.CENTER
+            accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
+        }
     }
 
     private fun updateLabels() {
-        dates.text = if (span.length == 1L) span.first.format(displayDate)
-            else "${span.first.format(displayDate)} – ${span.last.format(displayDate)}"
+        fun describe(value: DateSpan) = if (value.length == 1L) value.first.format(displayDate)
+            else "${value.first.format(displayDate)} – ${value.last.format(displayDate)}"
+        dates.text = describe(span)
+        comparison.text = describe(span.previous())
+        compare.contentDescription = "Compare with ${comparison.text}"
         topics.text = topic.title
+        topics.icon(when (topic) {
+            Topic.SLEEP -> R.drawable.ic_moon
+            Topic.ACTIVITY -> R.drawable.ic_walk
+            Topic.GYM -> R.drawable.ic_gym
+            Topic.CUSTOM -> R.drawable.ic_tune
+            else -> R.drawable.ic_chart
+        })
         customize.visibility = if (topic == Topic.CUSTOM) View.VISIBLE else View.GONE
         customize.text = "${selected.size} metrics selected"
+        val id = periodButtons[span.length.toInt()]?.id
+        if (span.last == LocalDate.now() && id != null) periods.check(id) else periods.clearChecked()
     }
 
     private fun chooseTopic() {
         val entries = Topic.entries
-        AlertDialog.Builder(this).setTitle("Report")
+        MaterialAlertDialogBuilder(this).setTitle("Report")
             .setItems(entries.map { it.title }.toTypedArray()) { _, index ->
                 val next = entries[index]
                 if (next == Topic.CUSTOM) {
@@ -143,7 +213,7 @@ open class MainActivity : ComponentActivity() {
                 } else {
                     topic = next
                     selected = next.keys
-                    span = inferRange(question.text.toString(), topic, LocalDate.now())
+                    if (!dateChosen) span = inferRange(question.text.toString(), topic, LocalDate.now())
                     updateLabels()
                 }
             }.show()
@@ -152,7 +222,7 @@ open class MainActivity : ComponentActivity() {
     private fun chooseMetrics() {
         val available = metrics.values.toList()
         val checked = BooleanArray(available.size) { available[it].key in selected }
-        AlertDialog.Builder(this).setTitle("Include in report")
+        MaterialAlertDialogBuilder(this).setTitle("Include in report")
             .setMultiChoiceItems(available.map { it.label }.toTypedArray(), checked) { _, index, on ->
                 checked[index] = on
             }.setPositiveButton("Apply") { _, _ ->
@@ -177,11 +247,12 @@ open class MainActivity : ComponentActivity() {
             "Last 7 full days" to DateSpan(today.minusDays(7), yesterday),
             "Last 30 days" to DateSpan(today.minusDays(29), today),
         )
-        AlertDialog.Builder(this).setTitle("Dates")
+        MaterialAlertDialogBuilder(this).setTitle("Dates")
             .setItems((choices.keys + "Custom dates").toTypedArray()) { _, index ->
                 if (index == choices.size) customDates()
                 else {
                     span = choices.values.elementAt(index)
+                    dateChosen = true
                     updateLabels()
                 }
             }.show()
@@ -202,6 +273,7 @@ open class MainActivity : ComponentActivity() {
             val limit = minOf(today, start.plusDays(30))
             pick("Last day", span.last.coerceIn(start, limit), start, limit) { end ->
                 span = DateSpan(start, end)
+                dateChosen = true
                 updateLabels()
             }
         }
@@ -217,7 +289,7 @@ open class MainActivity : ComponentActivity() {
             },
             "Privacy" to { startActivity(Intent(this, PrivacyActivity::class.java)) },
         )
-        AlertDialog.Builder(this).setTitle("Settings").setItems(actions.keys.toTypedArray()) { _, i ->
+        MaterialAlertDialogBuilder(this).setTitle("Settings").setItems(actions.keys.toTypedArray()) { _, i ->
             actions.values.elementAt(i).invoke()
         }.show()
     }
@@ -242,7 +314,7 @@ open class MainActivity : ComponentActivity() {
         draft = question.text.toString()
         comparePeriods = compare.isChecked
         val req = ReportRequest(reportSource, ZoneId.systemDefault(), span, selected, comparePeriods)
-        val buttons = listOf(topics, customize, dates, source, question, compare)
+        val buttons = listOf(topics, customize, dates, source, question, compare) + periodButtons.values
         buttons.forEach { it.isEnabled = false }
         lifecycleScope.launch {
             try {
@@ -260,7 +332,7 @@ open class MainActivity : ComponentActivity() {
             } catch (e: CancellationException) {
                 throw e
             } catch (_: NeedsHistory) {
-                AlertDialog.Builder(this@MainActivity).setTitle("Read earlier records?")
+                MaterialAlertDialogBuilder(this@MainActivity).setTitle("Read earlier records?")
                     .setMessage("This report includes older dates. Android can grant access to your Health Connect history.")
                     .setNegativeButton("Cancel", null)
                     .setPositiveButton("Choose access") { _, _ ->
@@ -277,19 +349,24 @@ open class MainActivity : ComponentActivity() {
         }
     }
 
-    private fun showPreview(report: Report) {
+    internal fun showPreview(report: Report) {
         val text = listOf(draft, report.text()).filter { it.isNotBlank() }.joinToString("\n\n")
         val view = page()
         previewBack.isEnabled = true
-        view.label("Review report", 28f)
-        view.hint("This is the exact text that will be shared.")
+        view.topBar("Review report", back = { previewBack.handleOnBackPressed() }, more = { reportOptions(report) })
+        view.hint("Check the text below before sharing it.")
         val target = BuildConfig.SHARE_PACKAGE
         val caller = insertTarget()
         if (caller != null) {
             view.action("Insert into $caller", primary = true) { insertText(text) }
         } else {
+            view.action("Copy for an existing chat", primary = true, icon = R.drawable.ic_copy) {
+                copySensitive(text, "Health report")
+                toast("Report copied. Paste it into your chat.")
+                if (this is ReportActivity) finish()
+            }
             val label = if (target.isEmpty()) "Share report" else "Open in ${sourceLabel(target)}"
-            view.action(label, primary = true) {
+            view.action(label, icon = R.drawable.ic_share) {
                 val send = shareIntent(text)
                 try {
                     startActivity(if (target.isEmpty()) Intent.createChooser(send, "Share report") else send)
@@ -298,19 +375,25 @@ open class MainActivity : ComponentActivity() {
                 }
             }
         }
-        view.action("Copy for an existing chat") {
-            copySensitive(text, "Health report")
-            toast("Report copied. Paste it into your chat.")
-            if (this is ReportActivity) finish()
-        }
-        view.action("Edit selection") { previewBack.handleOnBackPressed() }
-        view.panel().label(text)
-        view.action("Local MCP access") {
-            AlertDialog.Builder(this).setTitle("Start a local session?")
-                .setMessage("A client on this phone with the session token can read the report and its precise values and session times. Your question stays private. Access ends when HealthBridge leaves the screen or after ten minutes.")
-                .setPositiveButton("Start") { _, _ -> openSession(report) }
-                .setNegativeButton("Cancel", null).show()
-        }
+        view.panel().label(formatPreview(text)).setLineSpacing(dp(4).toFloat(), 1f)
+        view.action("Edit selection", icon = R.drawable.ic_edit) { previewBack.handleOnBackPressed() }
+    }
+
+    private fun reportOptions(report: Report) {
+        val actions = linkedMapOf<String, () -> Unit>(
+            "Edit selection" to { previewBack.handleOnBackPressed() },
+            "Local MCP access" to { confirmSession(report) },
+        )
+        MaterialAlertDialogBuilder(this).setTitle("Report options")
+            .setItems(actions.keys.toTypedArray()) { _, index -> actions.values.elementAt(index).invoke() }
+            .show()
+    }
+
+    private fun confirmSession(report: Report) {
+        MaterialAlertDialogBuilder(this).setTitle("Start a local session?")
+            .setMessage("A client on this phone with the session token can read the report and its precise values and session times. Your question stays private. Access ends when HealthBridge leaves the screen or after ten minutes.")
+            .setPositiveButton("Start") { _, _ -> openSession(report) }
+            .setNegativeButton("Cancel", null).show()
     }
 
     private fun openSession(report: Report) {
@@ -331,7 +414,7 @@ open class MainActivity : ComponentActivity() {
                     action("Copy bearer token") { copySensitive(local.token, "Session token") }
                     hint("Keep this screen visible. Use split screen to connect another app.")
                 }
-                dialog = AlertDialog.Builder(this@MainActivity).setTitle("Local MCP is active")
+                dialog = MaterialAlertDialogBuilder(this@MainActivity).setTitle("Local MCP is active")
                     .setView(details).setPositiveButton("Stop", null)
                     .setOnDismissListener { localSession?.cancel() }.create()
                 dialog.window?.addFlags(WindowManager.LayoutParams.FLAG_SECURE)

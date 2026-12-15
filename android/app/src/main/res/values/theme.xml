@@ -1,20 +1,21 @@
 <resources>
     <string name="app_name">HealthBridge</string>
-    <color name="page">#F2F6F5</color>
-    <color name="card">#FFFFFF</color>
-    <color name="ink">#172D2A</color>
-    <color name="muted">#4A6561</color>
-    <color name="accent">#08685F</color>
-    <color name="on_accent">#FFFFFF</color>
-    <color name="tint">#DCEEE9</color>
-    <color name="brand">#08685F</color>
-    <style name="AppTheme" parent="android:style/Theme.Material.Light.NoActionBar">
+    <color name="brand">#18554C</color>
+    <bool name="light_system_bars">true</bool>
+    <color name="page">@android:color/system_surface_light</color>
+    <color name="card">@android:color/system_surface_container_light</color>
+    <color name="muted">@android:color/system_on_surface_variant_light</color>
+    <color name="ink">@android:color/system_on_surface_light</color>
+    <color name="accent">@android:color/system_primary_light</color>
+    <color name="line">@android:color/system_outline_variant_light</color>
+    <color name="error">@android:color/system_error_light</color>
+    <style name="AppTheme" parent="Theme.Material3.DynamicColors.DayNight.NoActionBar">
         <item name="android:windowBackground">@color/page</item>
         <item name="android:colorAccent">@color/accent</item>
         <item name="android:fontFamily">sans-serif</item>
-        <item name="android:textColorPrimary">@color/ink</item>
-        <item name="android:textColorSecondary">@color/muted</item>
-        <item name="android:windowLightStatusBar">true</item>
-        <item name="android:windowLightNavigationBar">true</item>
+        <item name="android:windowLightStatusBar">@bool/light_system_bars</item>
+        <item name="android:windowLightNavigationBar">@bool/light_system_bars</item>
+        <item name="android:windowSplashScreenBackground">@color/page</item>
+        <item name="android:windowSplashScreenAnimatedIcon">@drawable/launcher</item>
     </style>
 </resources>

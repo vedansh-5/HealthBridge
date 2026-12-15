@@ -43,6 +43,7 @@
             </intent-filter>
         </activity>
         <activity android:name=".PrivacyActivity" android:exported="false" />
+        <activity android:name=".SyncActivity" android:exported="false" />
         <activity-alias android:name=".ViewPermissionUsageActivity" android:targetActivity=".PrivacyActivity"
             android:exported="true" android:permission="android.permission.START_VIEW_PERMISSION_USAGE">
             <intent-filter>

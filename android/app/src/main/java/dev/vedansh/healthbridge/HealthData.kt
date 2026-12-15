@@ -64,6 +64,7 @@ internal suspend fun HealthConnectClient.forEachRecord(
 
 internal class Inventory {
     val sources = sortedMapOf<String, MutableSet<String>>()
+    val stagedSleepSources = mutableSetOf<String>()
     val empty = mutableListOf<String>()
     val denied = mutableListOf<String>()
     val failed = mutableListOf<String>()
@@ -80,8 +81,10 @@ internal suspend fun HealthConnectClient.inventory(start: Instant, end: Instant)
         var found = false
         try {
             forEachRecord(category.type, start, end) { record ->
-                result.sources.getOrPut(record.metadata.dataOrigin.packageName) { sortedSetOf() }
+                val source = record.metadata.dataOrigin.packageName
+                result.sources.getOrPut(source) { sortedSetOf() }
                     .add(category.label)
+                if (record is SleepSessionRecord && record.stages.isNotEmpty()) result.stagedSleepSources.add(source)
                 found = true
             }
             if (!found) result.empty.add(category.label)

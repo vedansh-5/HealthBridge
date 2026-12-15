@@ -67,6 +67,7 @@ class MainActivity : ComponentActivity() {
     private lateinit var layout: LinearLayout
     private lateinit var scan: Button
     private lateinit var result: TextView
+    private var sources = arrayListOf<String>()
     private val permissions = registerForActivityResult(
         PermissionController.createRequestPermissionResultContract()
     ) { scanSources() }
@@ -86,6 +87,9 @@ class MainActivity : ComponentActivity() {
             permissions.launch(categories.map { it.permission }.toSet())
         }
         scan = layout.action("Scan sources") { scanSources() }
+        layout.action("Synchronization settings") {
+            startActivity(Intent(this, SyncActivity::class.java).putStringArrayListExtra("sources", sources))
+        }
         result = layout.label("Ready to scan.")
         layout.action("Privacy") { startActivity(Intent(this, PrivacyActivity::class.java)) }
     }
@@ -97,6 +101,7 @@ class MainActivity : ComponentActivity() {
             try {
                 val start = LocalDate.now().minusDays(29).atStartOfDay(ZoneId.systemDefault()).toInstant()
                 val inventory = withContext(Dispatchers.IO) { client.inventory(start, Instant.now()) }
+                sources = ArrayList(inventory.sources.keys)
                 result.text = buildString {
                     inventory.sources.forEach { (source, metrics) ->
                         val name = runCatching {
@@ -104,6 +109,7 @@ class MainActivity : ComponentActivity() {
                         }.getOrDefault(source)
                         appendLine(if (name == source) source else "$name ($source)")
                         appendLine(metrics.joinToString(", "))
+                        if (source in inventory.stagedSleepSources) appendLine("Sleep stages present")
                         appendLine()
                     }
                     if (inventory.sources.isEmpty()) appendLine("No sources observed in this scan.")

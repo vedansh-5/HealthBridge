@@ -115,7 +115,11 @@ func verifySyntheticSleep(ctx context.Context, origin, token string, phone bool)
 	}
 	defer session.Close()
 	tools, err := session.ListTools(ctx, nil)
-	if err != nil || len(tools.Tools) != 3 {
+	want := 6
+	if phone {
+		want = 3
+	}
+	if err != nil || len(tools.Tools) != want {
 		return fmt.Errorf("tool discovery failed: %v", err)
 	}
 	var args any = map[string]string{"metric": "sleep"}

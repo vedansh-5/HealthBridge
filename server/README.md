@@ -95,8 +95,17 @@ Start with `list_metrics`. It returns observed keys, checked keys, source packag
 | --- | --- | --- |
 | `read_daily_metric` | `source`, `zone`, `metric`, `from`, `through` | Up to 31 inclusive dates with a status and any recorded values |
 | `compare_periods` | `source`, `zone`, `metric`, `from_a`, `through_a`, `from_b`, `through_b` | Two periods up to 366 days each with coverage and partial-day counts |
+| `get_daily_overview` | `source`, `zone`, `day` | All observed measurements, checked categories without readings, sleep by wake date and workout totals |
+| `get_recovery_trends` | `source`, `zone`, `from`, `through` | Up to 31 days of sleep, resting pulse, HRV, oxygen saturation and respiratory rate, with changes from the previous equal period |
+| `list_workouts` | `source`, `zone`, `from`, `through`, optional `offset` | Sessions over up to 31 days, recorded exercises, repetitions and elapsed time. Use `next_offset` for later pages |
 
-Use `YYYY-MM-DD` dates. A date can be `observed`, `no_records`, `not_checked` or `not_synced`. Only an observed zero means zero. Server sessions belong to the day they started. For overnight sleep, include the preceding evening. Daily stage lengths are milliseconds. Comparisons report stage time and elapsed session time separately in seconds.
+Use `YYYY-MM-DD` dates. A date can be `observed`, `no_records`, `not_checked` or `not_synced`. Only an observed zero means zero.
+
+**Sleep.** Raw daily readings and `compare_periods` use the session start date. For overnight sleep, include the preceding evening. Raw stage lengths are milliseconds. The overview and recovery tools look back one additional day and group sleep by wake date, including naps. They report durations in seconds. Only recorded light, deep, REM and unspecified sleeping stages contribute to recorded sleep. Overlapping sessions are flagged and excluded from duration totals.
+
+**Trends.** Recovery summaries give equal weight to complete observed days for each metric. The response includes counts and the difference between the current and preceding means. Partial days remain visible in daily rows. Stage trends exclude nights with gaps or unknown stages. A missing comparison means one or both periods lack eligible readings. No proprietary sleep or recovery score is inferred.
+
+**Workouts.** Sessions belong to their local start date. Each page contains up to 25 sessions and 256 segments. Totals by activity type cover the full interval and should be counted once across pages. The phone retains up to 256 segments per session and reports how many it omitted. No route, title or free-form note is sent.
 
 ## Cross-device test
 

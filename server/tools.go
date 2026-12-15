@@ -81,16 +81,27 @@ type Days struct {
 	Days   []Day  `json:"days"`
 }
 
+func dateWindow(source, zone, from, through string, maxDays int) (time.Time, time.Time, *time.Location, error) {
+	start, err := time.Parse(time.DateOnly, from)
+	end, errEnd := time.Parse(time.DateOnly, through)
+	loc, errZone := zoneLocation(zone)
+	if err != nil || errEnd != nil || end.Before(start) || end.Sub(start) >= time.Duration(maxDays)*24*time.Hour {
+		return start, end, nil, errors.New("invalid date range or too many days")
+	}
+	if len(source) > 200 || !packageName.MatchString(source) || errZone != nil {
+		return start, end, nil, errors.New("invalid source or time zone, see list_metrics")
+	}
+	return start, end, loc, nil
+}
+
 func (s *Store) days(ctx context.Context, q Range, maxDays int) (Days, error) {
 	var out Days
-	start, err := time.Parse(time.DateOnly, q.From)
-	end, errEnd := time.Parse(time.DateOnly, q.Through)
-	_, errZone := zoneLocation(q.Zone)
-	if err != nil || errEnd != nil || end.Before(start) || end.Sub(start) >= time.Duration(maxDays)*24*time.Hour {
-		return out, errors.New("invalid date range or too many days")
+	start, end, _, err := dateWindow(q.Source, q.Zone, q.From, q.Through, maxDays)
+	if err != nil {
+		return out, err
 	}
-	if !packageName.MatchString(q.Source) || errZone != nil || metricKinds[q.Metric] == "" {
-		return out, errors.New("unknown metric or invalid source or time zone; see list_metrics")
+	if metricKinds[q.Metric] == "" {
+		return out, errors.New("unknown metric, see list_metrics")
 	}
 	out = Days{Source: q.Source, Zone: q.Zone, Metric: q.Metric}
 	for d := start; !d.After(end); d = d.AddDate(0, 0, 1) {
@@ -231,5 +242,6 @@ func newMCP(s *Store) *mcp.Server {
 			out.B, err = s.period(ctx, Range{in.Source, in.Zone, in.Metric, in.FromB, in.ThroughB})
 			return nil, out, err
 		})
+	addReportTools(server, s)
 	return server
 }

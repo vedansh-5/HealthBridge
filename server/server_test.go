@@ -99,7 +99,7 @@ func TestPhoneUploadToMCP(t *testing.T) {
 	}
 	defer session.Close()
 	tools, err := session.ListTools(ctx, nil)
-	if err != nil || len(tools.Tools) != 3 {
+	if err != nil || len(tools.Tools) != 6 {
 		t.Fatalf("tool discovery: %v", err)
 	}
 	for _, tool := range tools.Tools {
@@ -125,6 +125,22 @@ func TestPhoneUploadToMCP(t *testing.T) {
 	call("list_metrics", struct{}{}, &inventory)
 	if len(inventory.Sources) != 1 || !slices.Equal(inventory.Sources[0].Observed, []string{"heart_rate_bpm", "steps"}) {
 		t.Fatalf("inventory: %+v", inventory)
+	}
+	var overview Overview
+	call("get_daily_overview", OverviewInput{f.Source, f.Zone, f.Day}, &overview)
+	if !overview.Synced || *overview.Measurements["steps"].Total != 24 {
+		t.Fatal("overview unavailable")
+	}
+	window := WindowInput{f.Source, f.Zone, f.Day, second.Day}
+	var recovery Recovery
+	call("get_recovery_trends", window, &recovery)
+	if len(recovery.Days) != 2 || len(recovery.Change) != 0 {
+		t.Fatal("recovery data invented")
+	}
+	var workouts WorkoutList
+	call("list_workouts", window, &workouts)
+	if workouts.Coverage[f.Day] != "not_checked" || len(workouts.Sessions) > 0 {
+		t.Fatal("workout data invented")
 	}
 	q := Range{f.Source, f.Zone, "steps", "2025-01-01", "2025-01-03"}
 	var days Days

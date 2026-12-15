@@ -42,10 +42,19 @@ type Stats struct {
 }
 
 type Session struct {
-	Start    time.Time        `json:"start"`
-	End      time.Time        `json:"end"`
-	Type     string           `json:"type"`
-	StagesMS map[string]int64 `json:"stages_ms,omitempty"`
+	Start           time.Time        `json:"start"`
+	End             time.Time        `json:"end"`
+	Type            string           `json:"type"`
+	StagesMS        map[string]int64 `json:"stages_ms,omitempty"`
+	Segments        []ExercisePart   `json:"segments,omitempty"`
+	LapCount        int              `json:"lap_count,omitempty"`
+	OmittedSegments int              `json:"omitted_segments,omitempty"`
+}
+
+type ExercisePart struct {
+	Type        string `json:"type"`
+	DurationMS  int64  `json:"duration_ms"`
+	Repetitions int    `json:"repetitions,omitempty"`
 }
 
 type Reading struct {
@@ -116,8 +125,17 @@ func (r Reading) valid(key string, loc *time.Location, day string) bool {
 			if !v.End.After(v.Start) || v.Start.In(loc).Format(time.DateOnly) != day || !sessionType.MatchString(v.Type) {
 				return false
 			}
-			if key == "sleep" && v.Type != "sleep" || key == "workouts" && len(v.StagesMS) != 0 {
+			if key == "sleep" && (v.Type != "sleep" || len(v.Segments) > 0 || v.LapCount != 0 || v.OmittedSegments != 0) ||
+				key == "workouts" && (len(v.StagesMS) != 0 || v.Type == "sleep") {
 				return false
+			}
+			if v.LapCount < 0 || v.LapCount > 100000 || len(v.Segments) > 256 || v.OmittedSegments < 0 || v.OmittedSegments > 100000 {
+				return false
+			}
+			for _, segment := range v.Segments {
+				if !sessionType.MatchString(segment.Type) || segment.DurationMS < 0 || segment.DurationMS > v.End.Sub(v.Start).Milliseconds() || segment.Repetitions < 0 || segment.Repetitions > 100000 {
+					return false
+				}
 			}
 			remaining := v.End.Sub(v.Start).Milliseconds()
 			for name, ms := range v.StagesMS {

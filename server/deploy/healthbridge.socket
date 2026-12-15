@@ -1,0 +1,12 @@
+[Unit]
+Description=HealthBridge private endpoint
+
+[Socket]
+ListenStream=/run/healthbridge.sock
+SocketUser=root
+SocketGroup=healthbridge-link
+SocketMode=0660
+RemoveOnStop=yes
+
+[Install]
+WantedBy=sockets.target

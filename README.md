@@ -64,12 +64,12 @@ Both modes use the [Model Context Protocol](https://modelcontextprotocol.io/) ov
 | --- | --- | --- |
 | Scope | One reviewed report | Synced daily summaries |
 | Start | **Review report → ⋮ → Local MCP access** | [Configure the service](server/README.md), then enable sync on Android |
-| Client | Same-device HTTP client with bearer support | Compatible remote client with a read token or OAuth |
+| Client | Same-device HTTP client with bearer support | A private stdio client or HTTPS with a read token or OAuth |
 | Tools | `list_metrics`, `read_daily_metric`, `get_report` | `list_metrics`, `read_daily_metric`, `compare_periods` |
 
 The phone listens on a random loopback port and creates a new bearer token each time. Keep the session visible in split screen. It closes after ten minutes, when you stop it or when HealthBridge leaves the screen. Your question stays out of tool responses.
 
-A cloud client cannot reach the phone’s loopback address. For clients without custom MCP support, use the reviewed text.
+A cloud client cannot reach the phone’s loopback address. The [private Linux service](server/README.md#private-linux-service) supports a stdio tunnel without a public web endpoint. For clients without custom MCP support, use the reviewed text or linked report.
 
 ## Privacy
 

@@ -1,6 +1,6 @@
 # HealthBridge server
 
-This optional single-owner service stores daily snapshots and answers read-only MCP calls. A phone pushes new summaries over HTTPS. The server never needs a connection to the watch, the phone or a development computer to answer a query about synced dates.
+This optional single-owner service stores daily snapshots and answers read-only MCP calls. A phone pushes new summaries. The server never needs a connection to the watch, the phone or a development computer to answer a query about synced dates.
 
 ## Run locally
 
@@ -31,19 +31,49 @@ Check liveness in another terminal with `curl -i http://127.0.0.1:8787/healthz`.
 
 | Variable | Purpose |
 | --- | --- |
-| `HB_LISTEN` | Loopback address. Defaults to `127.0.0.1:8787`. |
+| `HB_LISTEN` | Loopback address, default `127.0.0.1:8787`, or `systemd` to inherit one Unix socket. |
+| `HB_HOST` | Exact hostname without a port. Required for socket activation. |
 | `HB_DATA_DIR` | Private directory for `healthbridge.sqlite`. Defaults to `data`. |
 | `HB_DATA_KEY` | Exactly 32 random bytes encoded as standard Base64. Keep this key separate from backups. |
 | `HB_UPLOAD_TOKEN` | Unique random bearer secret for the phone. Use at least 32 characters. |
 | `HB_READ_TOKEN` | Separate random bearer secret for a trusted read client. Omit when using OAuth alone. |
 
-The service binds only to loopback. For remote access put a TLS reverse proxy in front of it and forward the original request path and authorization header. Avoid logging request bodies, full query strings, credentials or tool responses. Use an owner-only secret store or protected environment file outside the repository.
+The service accepts only loopback TCP or a private filesystem socket. For a private deployment use the socket option below. For HTTPS, put a TLS reverse proxy in front of loopback and forward the original host, request path and authorization header. Avoid logging request bodies, full query strings, credentials or tool responses. Use an owner-only secret store outside the repository.
 
 - `PUT /v1/days` accepts a single validated snapshot with the upload credential.
 - `POST /mcp` accepts Streamable HTTP with a read credential. A phone upload token has no read access.
 - `GET /healthz` returns a status code without reporting data, user details or counts.
 
 Each snapshot is encrypted with AES-256-GCM. The source package, reporting zone, date and revision stay visible as the SQLite index. Back up the data directory and key separately. Losing the key prevents recovery. Newer snapshots replace earlier ones for the same source, zone and date. An older retry cannot overwrite newer data.
+
+### Private Linux service
+
+The [systemd units](deploy/) use a private network namespace, a dedicated state directory and an authenticated Unix socket. They need no website, public DNS record or inbound application port. The three secrets are passed by file through `LoadCredential`. A host administrator still controls the service and can access the keys.
+
+Run the following as a system administrator on a **new** installation from the server directory. Use a binary built for the host architecture. Check for existing paths and group names first. Never overwrite a key on an existing installation.
+
+```sh
+set -eu
+umask 077
+mkdir -m 0700 /etc/healthbridge
+openssl rand -base64 32 > /etc/healthbridge/HB_DATA_KEY
+openssl rand -hex 32 > /etc/healthbridge/HB_UPLOAD_TOKEN
+openssl rand -hex 32 > /etc/healthbridge/HB_READ_TOKEN
+groupadd --system healthbridge-link
+install -d -m 0755 /opt/healthbridge
+install -m 0755 healthbridge /opt/healthbridge/
+install -m 0750 deploy/healthbridge-link /opt/healthbridge/
+install -m 0644 deploy/healthbridge.socket deploy/healthbridge.service /etc/systemd/system/
+systemctl daemon-reload
+systemctl enable --now healthbridge.socket
+```
+
+Keep the group empty. The launcher starts a temporary process with just one credential and membership in that group.
+
+- `sudo -n /opt/healthbridge/healthbridge-link stdio` starts a read-only MCP session for a trusted stdio client or an outbound tunnel. Limit the tunnel to your own account. The read token stays inside the host.
+- `sudo -n /opt/healthbridge/healthbridge-link receive` accepts one JSON snapshot per line over an already authenticated, private stream. Each accepted line returns `204`. It has no read tools.
+
+Both commands require independent authorization on the host. Keep the upload path separate from the tool client. Do not grant a client unrestricted shell or administrator access. If access is provided by a tunnel, check the tunnel's account permissions before connecting to a populated database.
 
 ### External OAuth
 

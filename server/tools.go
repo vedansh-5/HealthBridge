@@ -206,8 +206,10 @@ func readTool(name, title, description string) *mcp.Tool {
 	}}
 }
 
+const serverVersion = "0.4.0"
+
 func newMCP(s *Store) *mcp.Server {
-	server := mcp.NewServer(&mcp.Implementation{Name: "healthbridge", Version: "0.1.0"}, nil)
+	server := mcp.NewServer(&mcp.Implementation{Name: "healthbridge", Version: serverVersion}, nil)
 	mcp.AddTool(server, readTool("list_metrics", "Available health metrics", "List synced source packages, reporting zones, coverage dates, checked metrics and metrics with observed values."),
 		func(ctx context.Context, _ *mcp.CallToolRequest, _ struct{}) (*mcp.CallToolResult, Inventory, error) {
 			out, err := s.inventory(ctx)

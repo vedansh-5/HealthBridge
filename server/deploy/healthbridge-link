@@ -1,0 +1,19 @@
+#!/bin/sh
+# Start an isolated process with one capability and no general network access.
+set -eu
+[ "$#" -eq 1 ] || exit 64
+case "$1" in
+    stdio) key=HB_READ_TOKEN ;;
+    receive) key=HB_UPLOAD_TOKEN ;;
+    *) exit 64 ;;
+esac
+exec /usr/bin/systemd-run --quiet --pipe --wait --collect \
+    -p DynamicUser=yes -p SupplementaryGroups=healthbridge-link \
+    -p "LoadCredential=$key:/etc/healthbridge/$key" \
+    -p PrivateNetwork=yes -p RestrictAddressFamilies=AF_UNIX \
+    -p NoNewPrivileges=yes -p CapabilityBoundingSet= \
+    -p PrivateDevices=yes -p PrivateTmp=yes -p ProtectSystem=strict \
+    -p ProtectHome=yes -p ProtectProc=invisible -p MemoryDenyWriteExecute=yes \
+    -p RestrictNamespaces=yes -p LimitCORE=0 -p MemoryMax=128M -p TasksMax=48 \
+    -p UMask=0077 -p RuntimeMaxSec=8h \
+    /opt/healthbridge/healthbridge "$1"

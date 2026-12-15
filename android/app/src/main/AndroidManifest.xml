@@ -58,6 +58,7 @@
             </intent-filter>
         </activity>
         <activity android:name=".SourcesActivity" android:exported="false" />
+        <activity android:name=".LinkedReportActivity" android:exported="false" />
         <service android:name=".ReportTile" android:exported="true"
             android:label="@string/app_name" android:icon="@drawable/bridge"
             android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">

@@ -32,6 +32,17 @@ HealthBridge reads one data source at a time. If a phone and a watch both record
 
 For faster access, add the Quick Settings tile from **Settings**. In editors that support Android text processing, select an editable question and choose **HealthBridge**. You can review and insert the result before sending it.
 
+### Keep one report up to date
+
+When a client can open documents, you can maintain a single rolling report without setting up a server.
+
+1. Preview a report ending today or yesterday. Open **⋮ → Link a report file** and check the source, dates and measurements.
+2. Create **HealthBridge.txt** with the Android file picker. Choose local storage or a private folder in a provider such as Google Drive. HealthBridge requests write access to this file only.
+3. In **Settings → Linked report**, use **Refresh now** or allow background reads for updates roughly every six hours. Each update keeps the same source, time zone, range length and observed metrics. Your question stays out of the file.
+4. Open the file from a connected client and check the date inside. If no new readings are available, the previous report remains in place. A cloud provider may take time to upload changes.
+
+The file is plain text. Anyone with access to it can read the report, and the provider may retain older versions. **Unlink file** stops updates and releases access. Delete the file separately if needed.
+
 ## What you can read
 
 | Area | Examples |
@@ -63,7 +74,7 @@ A cloud client cannot reach the phone’s loopback address. For clients without 
 ## Privacy
 
 - Health Connect access is read-only. The app never connects to a watch or changes Bluetooth pairing.
-- Reports stay in memory until you choose to share. Clipboard copies carry Android’s sensitive-content flag. The receiving app can retain shared text.
+- Reports stay in memory until you choose to share or link a file. Clipboard copies carry Android’s sensitive-content flag. The receiving app can retain shared text.
 - Server sync starts off. If enabled, it uploads daily summaries and session times for the selected source. The upload credential is protected by Android Keystore.
 - Turning sync off stops further transfers. Copies already sent remain at their destination. Revoke Health Connect access in Android settings at any time.
 - Keep exported reports, screenshots of real data, keys and local configuration out of version control.

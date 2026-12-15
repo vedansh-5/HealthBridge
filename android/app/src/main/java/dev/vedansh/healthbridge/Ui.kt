@@ -250,6 +250,8 @@ class PrivacyActivity : Activity() {
             label("Review the exact text first. Insert returns it to the app where you selected text. Share opens the chosen app. Copy uses the system clipboard and marks the clip as sensitive. A recipient can store the text it receives.")
             label("Local MCP", 20f)
             label("Access requires a temporary token. It ends when you stop the session, leave the screen or reach ten minutes. Only the chosen report is available.")
+            label("Linked report", 20f)
+            label("Linking a file writes selected measurements to that location as plain text. A cloud provider can retain and sync it. You can turn off updates and unlink the file separately from server sync.")
             label("Optional server sync", 20f)
             label("Turning on sync sends daily totals, sample summaries, and sleep and workout times to your configured server. It can keep those copies after you turn sync off. Each connected client with read access can retrieve them.")
             action("Done") { finish() }

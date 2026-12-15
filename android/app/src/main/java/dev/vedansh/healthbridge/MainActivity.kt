@@ -283,6 +283,7 @@ open class MainActivity : ComponentActivity() {
         val actions = linkedMapOf<String, () -> Unit>(
             "Sources and permissions" to { startActivity(Intent(this, SourcesActivity::class.java)) },
             "Add Quick Settings tile" to { addTile() },
+            "Linked report" to { LinkedReportActivity.open(this) },
             "Optional server sync" to {
                 startActivity(Intent(this, SyncActivity::class.java)
                     .putStringArrayListExtra("sources", arrayListOf(reportSource)))
@@ -380,8 +381,16 @@ open class MainActivity : ComponentActivity() {
     }
 
     private fun reportOptions(report: Report) {
+        val linked = LinkedReport(this).isLinked
         val actions = linkedMapOf<String, () -> Unit>(
             "Edit selection" to { previewBack.handleOnBackPressed() },
+            (if (linked) "Manage linked report" else "Link a report file") to {
+                try {
+                    LinkedReportActivity.open(this, if (linked) null else RollingScope.from(report))
+                } catch (_: IllegalArgumentException) {
+                    toast("Choose a report ending today or yesterday for a rolling file.")
+                }
+            },
             "Local MCP access" to { confirmSession(report) },
         )
         MaterialAlertDialogBuilder(this).setTitle("Report options")

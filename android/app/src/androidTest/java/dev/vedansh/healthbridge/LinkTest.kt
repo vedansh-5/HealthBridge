@@ -1,0 +1,55 @@
+package dev.vedansh.healthbridge
+
+import androidx.health.connect.client.records.SleepSessionRecord
+import androidx.health.connect.client.records.StepsRecord
+import androidx.health.connect.client.records.metadata.DataOrigin
+import androidx.health.connect.client.records.metadata.Metadata
+import androidx.health.connect.client.testing.AggregationResult
+import androidx.health.connect.client.testing.FakeHealthConnectClient
+import androidx.health.connect.client.testing.stubs.stub
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import java.net.URI
+import java.time.LocalDate
+import java.time.ZoneId
+import kotlinx.coroutines.runBlocking
+import org.json.JSONObject
+import org.junit.Assume.assumeTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+
+/** The host supplies a temporary loopback port and credential. No real provider or settings are used. */
+@RunWith(AndroidJUnit4::class)
+class LinkTest {
+    @Test fun syntheticRoundTrip() = runBlocking {
+        val args = InstrumentationRegistry.getArguments()
+        assumeTrue(BuildConfig.DEBUG && args.containsKey("fixturePort"))
+        val port = requireNotNull(args.getString("fixturePort")).toInt()
+        require(port in 1024..65535)
+        val upload = requireNotNull(args.getString("fixtureCredential"))
+        val origin = "http://127.0.0.1:$port"
+        val source = "example.fixture"
+        val zone = ZoneId.of("Asia/Kolkata")
+        val date = LocalDate.of(2025, 1, 31)
+        val start = date.atStartOfDay(zone).toInstant()
+        val end = start.plusSeconds(3600)
+        val client = FakeHealthConnectClient(source)
+        client.insertRecords(listOf(SleepSessionRecord(start, null, end, null, Metadata.manualEntry(),
+            stages = listOf(SleepSessionRecord.Stage(start, end, SleepSessionRecord.STAGE_TYPE_DEEP)))))
+        client.overrides.aggregate = stub(AggregationResult(setOf(DataOrigin(source)),
+            mapOf(StepsRecord.COUNT_TOTAL to 1234L)))
+        val grants = categories.mapTo(mutableSetOf()) { it.permission }
+        val days = client.snapshots(source, zone, date, date, grants)
+        Sync.upload(uploadAddress(origin), upload, days.single().toString()) { true }
+
+        val selection = ReportRequest(source, zone, DateSpan(date, date), setOf("steps", "sleep"))
+        val session = PhoneMcp(Report(selection, days))
+        try {
+            val endpoint = session.start()
+            val fixture = JSONObject().put("port", URI(endpoint).port).put("token", session.token)
+            Sync.upload("$origin/test/phone", upload, fixture.toString()) { true }
+        } finally {
+            session.stop()
+        }
+    }
+}

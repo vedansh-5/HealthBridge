@@ -5,7 +5,6 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/json"
-	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"net"
 	"net/http"
 	"os"
@@ -13,6 +12,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
 func TestPrivateTransport(t *testing.T) {
@@ -58,6 +59,9 @@ func TestPrivateTransport(t *testing.T) {
 		client     *http.Client
 		text, want string
 	}{
+		{writer, "CHECK " + string(sample) + "\nCHECK " + string(sample) + "\n", "204\n204\n"},
+		{reader, "CHECK " + string(sample) + "\n", "401\n"},
+		{writer, "CHECK {\"not_a_snapshot\":true}\n", "400\n"},
 		{writer, string(sample) + "\n" + string(sample) + "\n", "204\n204\n"},
 		{reader, string(sample), "401\n"},
 		{writer, "{\"not_a_snapshot\":true}", "400\n"},
@@ -66,6 +70,12 @@ func TestPrivateTransport(t *testing.T) {
 		err := receive(ctx, tt.client, strings.NewReader(tt.text), &out)
 		if (err == nil) != strings.HasPrefix(tt.want, "204") || out.String() != tt.want {
 			t.Fatalf("incorrect status %q", out.String())
+		}
+		if strings.HasPrefix(tt.text, "CHECK ") {
+			var rows int
+			if err := store.db.QueryRowContext(ctx, "SELECT COUNT(*) FROM days").Scan(&rows); err != nil || rows != 0 {
+				t.Fatal("pairing check touched the store")
+			}
 		}
 	}
 	first, _ := mcp.NewInMemoryTransports()

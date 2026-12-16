@@ -125,7 +125,7 @@ func newHandler(s *Store, upload, read string, oauth *OAuth) (http.Handler, erro
 	server := newMCP(s)
 	transport := mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return server }, &mcp.StreamableHTTPOptions{Stateless: true, JSONResponse: true})
 	mux.Handle("/mcp", auth.RequireBearerToken(verify, options)(transport))
-	mux.HandleFunc("PUT /v1/days", func(w http.ResponseWriter, r *http.Request) {
+	acceptDay := func(w http.ResponseWriter, r *http.Request) {
 		if !same(r.Header.Get("Authorization"), "Bearer "+upload) {
 			w.Header().Set("WWW-Authenticate", "Bearer")
 			http.Error(w, "unauthorized", http.StatusUnauthorized)
@@ -138,12 +138,17 @@ func newHandler(s *Store, upload, read string, oauth *OAuth) (http.Handler, erro
 			http.Error(w, "invalid daily snapshot", http.StatusBadRequest)
 			return
 		}
-		if err := s.put(r.Context(), d); err != nil {
-			http.Error(w, "storage unavailable", http.StatusServiceUnavailable)
-			return
+		if r.Method == http.MethodPut {
+			if err := s.put(r.Context(), d); err != nil {
+				http.Error(w, "storage unavailable", http.StatusServiceUnavailable)
+				return
+			}
 		}
 		w.WriteHeader(http.StatusNoContent)
-	})
+	}
+	mux.HandleFunc("PUT /v1/days", acceptDay)
+	// Pairing checks exercise authentication and the same decoder without storing a row.
+	mux.HandleFunc("POST /v1/validate", acceptDay)
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(http.StatusNoContent) })
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")

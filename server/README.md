@@ -41,6 +41,7 @@ Check liveness in another terminal with `curl -i http://127.0.0.1:8787/healthz`.
 The service accepts only loopback TCP or a private filesystem socket. For a private deployment use the socket option below. For HTTPS, put a TLS reverse proxy in front of loopback and forward the original host, request path and authorization header. Avoid logging request bodies, full query strings, credentials or tool responses. Use an owner-only secret store outside the repository.
 
 - `PUT /v1/days` accepts a single validated snapshot with the upload credential.
+- `POST /v1/validate` checks the same credential and snapshot without storing anything.
 - `POST /mcp` accepts Streamable HTTP with a read credential. A phone upload token has no read access.
 - `GET /healthz` returns a status code without reporting data, user details or counts.
 
@@ -71,7 +72,7 @@ systemctl enable --now healthbridge.socket
 Keep the group empty. The launcher starts a temporary process with just one credential and membership in that group.
 
 - `sudo -n /opt/healthbridge/healthbridge-link stdio` starts a read-only MCP session for a trusted stdio client or an outbound tunnel. Limit the tunnel to your own account. The read token stays inside the host.
-- `sudo -n /opt/healthbridge/healthbridge-link receive` accepts one JSON snapshot per line over an already authenticated, private stream. Each accepted line returns `204`. It has no read tools.
+- `sudo -n /opt/healthbridge/healthbridge-link receive` accepts one JSON snapshot per line over an already authenticated, private stream. Each accepted line returns `204`. Prefix a line with `CHECK ` to validate it without storing a snapshot. This command has no read tools.
 
 Both commands require independent authorization on the host. Keep the upload path separate from the tool client. Do not grant a client unrestricted shell or administrator access. If access is provided by a tunnel, check the tunnel's account permissions before connecting to a populated database.
 

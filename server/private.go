@@ -80,7 +80,12 @@ func receive(ctx context.Context, client *http.Client, in io.Reader, out io.Writ
 	scan := bufio.NewScanner(in)
 	scan.Buffer(make([]byte, 4096), (512<<10)+1)
 	for scan.Scan() {
-		req, err := http.NewRequestWithContext(ctx, http.MethodPut, socketOrigin+"/v1/days", bytes.NewReader(scan.Bytes()))
+		body, validate := bytes.CutPrefix(scan.Bytes(), []byte("CHECK "))
+		method, path := http.MethodPut, "/v1/days"
+		if validate {
+			method, path = http.MethodPost, "/v1/validate"
+		}
+		req, err := http.NewRequestWithContext(ctx, method, socketOrigin+path, bytes.NewReader(body))
 		if err != nil {
 			return err
 		}

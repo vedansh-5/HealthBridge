@@ -35,6 +35,7 @@ internal data class HevyUpdate(
 internal suspend fun HealthConnectClient.hevyUpdate(
     previous: JSONObject, zone: ZoneId, granted: Set<String>, changesOnly: Boolean,
     rebuild: Boolean = false, now: Instant = Instant.now(),
+    details: HevyDetails? = null,
 ): HevyUpdate {
     if (exerciseAccess !in granted) throw SecurityException("Exercise read permission required")
     val energy = energyAccess in granted
@@ -84,9 +85,12 @@ internal suspend fun HealthConnectClient.hevyUpdate(
             val day = session.startTime.atZone(zone).toLocalDate()
             val through = session.endTime.plusSeconds(WorkoutSamples.RECOVERY_WINDOW_SECONDS).atZone(zone).toLocalDate()
             spans[day] = maxOf(spans[day] ?: day, minOf(today, through))
-            workouts.getOrPut(day) { JSONArray() }.put(workoutSession(session, samples))
+            val payload = workoutSession(session, samples)
+            details?.include(session, payload)
+            workouts.getOrPut(day) { JSONArray() }.put(payload)
         }
     }
+    details?.finish()
     if (energy && workouts.isNotEmpty()) {
         forEachRecord(TotalCaloriesBurnedRecord::class, from, now, hevyOrigin) { record ->
             if (record.metadata.dataOrigin.packageName == HEVY) samples.totalCalories(record as TotalCaloriesBurnedRecord)

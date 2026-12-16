@@ -10,13 +10,14 @@ val localInstall = providers.gradleProperty("healthbridge.localInstall").orNull 
 android {
     namespace = "dev.vedansh.healthbridge"
     compileSdk = 36
+    compileSdkExtension = 19
 
     defaultConfig {
         applicationId = "dev.vedansh.healthbridge"
         minSdk = 34
         targetSdk = 36
-        versionCode = 8
-        versionName = "0.8.0"
+        versionCode = 9
+        versionName = "0.9.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         buildConfigField("String", "SHARE_PACKAGE", "\"$sharePackage\"")
     }

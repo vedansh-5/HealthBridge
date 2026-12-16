@@ -178,7 +178,8 @@ internal object Sync {
             var hevyError: Exception? = null
             val hevy = if (prefs.hevyEnabled && current()) {
                 try {
-                    hc.hevyUpdate(prefs.hevyState(), zone, granted, workoutsOnly, rebuild)
+                    hc.hevyUpdate(prefs.hevyState(), zone, granted, workoutsOnly, rebuild,
+                        details = HevyDetails.create(context))
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
@@ -217,7 +218,8 @@ internal object Sync {
                     for (batch in syncBatches(start, today, changedDates, batchSize)) {
                         currentCoroutineContext().ensureActive()
                         if (!current()) return@withUpload
-                        val days = hc.snapshots(source, zone, batch.first, batch.last, granted, detail = scope)
+                        val days = hc.snapshots(source, zone, batch.first, batch.last, granted, detail = scope,
+                            hevy = if (source == HEVY && scope != DetailScope.SUMMARY) HevyDetails.create(context) else null)
                         for (day in days) {
                             verifyGrants()
                             send(day.toString())

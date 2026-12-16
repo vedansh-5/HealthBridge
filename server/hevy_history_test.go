@@ -125,3 +125,44 @@ func TestHevyExportValidation(t *testing.T) {
 		}
 	}
 }
+
+func TestInventoryLinksSparseWorkoutsAndCountsEverySetOnce(t *testing.T) {
+	s, _, _ := newTestStore(t)
+	d := exportFixture()
+	original := d.HevyExport[0]
+	loc, _ := zoneLocation(d.Zone)
+	for i := 0; i < 14; i++ {
+		d.HevyExport[0].Start = original.Start.AddDate(0, -i, 0)
+		d.HevyExport[0].End = original.End.AddDate(0, -i, 0)
+		d.Day = d.HevyExport[0].Start.In(loc).Format(time.DateOnly)
+		addFixture(t, s, d)
+		addFixture(t, s, d)
+	}
+	blank := fixture()
+	blank.Source = zeppSource
+	addFixture(t, s, blank)
+	out, err := s.inventory(t.Context())
+	if err != nil || len(out.Sources) != 2 {
+		t.Fatal("source discovery failed")
+	}
+	var gym Source
+	for _, v := range out.Sources {
+		if v.Source == hevySource {
+			gym = v
+		} else if v.WorkoutCount != 0 || len(v.Recent) != 0 || v.ImportedSets != 0 {
+			t.Fatal("mixed sources")
+		}
+	}
+	if gym.WorkoutCount != 14 || gym.ImportedSets != 28 || len(gym.Recent) != 12 {
+		t.Fatal("wrong history size or duplicate import")
+	}
+	for i, ref := range gym.Recent {
+		if i > 0 && ref.Day >= gym.Recent[i-1].Day {
+			t.Fatal("expected newest first")
+		}
+		w, err := s.workout(t.Context(), ref.ID)
+		if err != nil || w.Start.In(loc).Format(time.DateOnly) != ref.Day || ref.SetCount != len(w.sets) {
+			t.Fatal("wrong workout reference")
+		}
+	}
+}

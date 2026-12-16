@@ -16,7 +16,7 @@ const hevySource = "com.hevy"
 const zeppSource = "com.huami.watch.hmwatchmanager"
 
 type WorkoutRef struct {
-	ID string `json:"workout_id" jsonschema:"Copy the workout_id returned by list_workouts."`
+	ID string `json:"workout_id" jsonschema:"Copy the workout_id from list_workouts or list_metrics recent_workouts."`
 }
 
 type workoutData struct {

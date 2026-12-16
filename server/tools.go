@@ -10,15 +10,26 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
+// A bounded index avoids scanning months of empty dates to find sparse workouts.
+// Exercise names, times and readings are returned only by the workout tools.
+type WorkoutIndexEntry struct {
+	Day      string `json:"day"`
+	ID       string `json:"workout_id"`
+	SetCount int    `json:"set_count,omitempty"`
+}
+
 type Source struct {
-	Source   string    `json:"source"`
-	Label    string    `json:"label,omitempty"`
-	Zone     string    `json:"zone"`
-	FirstDay string    `json:"first_day"`
-	LastDay  string    `json:"last_day"`
-	LastSync time.Time `json:"last_sync"`
-	Observed []string  `json:"observed"`
-	Checked  []string  `json:"checked"`
+	Source       string              `json:"source"`
+	Label        string              `json:"label,omitempty"`
+	Zone         string              `json:"zone"`
+	FirstDay     string              `json:"first_day"`
+	LastDay      string              `json:"last_day"`
+	LastSync     time.Time           `json:"last_sync"`
+	Observed     []string            `json:"observed"`
+	Checked      []string            `json:"checked"`
+	WorkoutCount int                 `json:"workout_count,omitempty"`
+	ImportedSets int                 `json:"imported_set_count,omitempty"`
+	Recent       []WorkoutIndexEntry `json:"recent_workouts,omitempty"`
 }
 
 type Inventory struct {
@@ -44,6 +55,22 @@ func (s *Store) inventory(ctx context.Context) (Inventory, error) {
 			source.Label = "Zepp"
 		}
 		source.LastDay = d.Day
+		if sessions := d.Metrics["workouts"].Sessions; len(sessions) > 0 {
+			// Rows arrive in local calendar order. Keep a fixed number of references
+			// while reporting counts for the entire synced history of this source.
+			loc, err := zoneLocation(d.Zone)
+			if err != nil {
+				return err
+			}
+			for _, w := range identifyWorkouts(d, loc) {
+				source.WorkoutCount++
+				source.ImportedSets += w.SetCount
+				source.Recent = append(source.Recent, WorkoutIndexEntry{Day: d.Day, ID: w.ID, SetCount: w.SetCount})
+				if len(source.Recent) > 12 {
+					source.Recent = source.Recent[1:]
+				}
+			}
+		}
 		if d.CapturedAt.After(source.LastSync) {
 			source.LastSync = d.CapturedAt
 		}
@@ -60,6 +87,7 @@ func (s *Store) inventory(ctx context.Context) (Inventory, error) {
 		return nil
 	})
 	for i := range out.Sources {
+		slices.Reverse(out.Sources[i].Recent)
 		sort.Strings(out.Sources[i].Observed)
 		sort.Strings(out.Sources[i].Checked)
 	}
@@ -229,11 +257,11 @@ func readTool(name, title, description string) *mcp.Tool {
 	}}
 }
 
-const serverVersion = "0.6.0"
+const serverVersion = "0.8.0"
 
 func newMCP(s *Store) *mcp.Server {
 	server := mcp.NewServer(&mcp.Implementation{Name: "healthbridge", Version: serverVersion}, nil)
-	mcp.AddTool(server, readTool("list_metrics", "Available health metrics", "List synced source packages, reporting zones, coverage dates, checked metrics and metrics with observed values."),
+	mcp.AddTool(server, readTool("list_metrics", "Available health metrics", "List source packages, reporting zones, coverage, checked and observed metrics, per-source workout and imported set counts, and up to 12 recent workout IDs per source. Use get_workout_details for Hevy sets. Counts can overlap between sources."),
 		func(ctx context.Context, _ *mcp.CallToolRequest, _ struct{}) (*mcp.CallToolResult, Inventory, error) {
 			out, err := s.inventory(ctx)
 			return nil, out, err

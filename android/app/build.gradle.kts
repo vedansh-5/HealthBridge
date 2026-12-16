@@ -33,7 +33,10 @@ android {
             if (localInstall) signingConfig = signingConfigs.getByName("debug")
         }
     }
-    packaging.resources.excludes += setOf("org/fusesource/jansi/internal/native/**", "META-INF/native-image/jansi/**")
+    packaging.resources.excludes += setOf(
+        "org/fusesource/jansi/internal/native/**", "META-INF/native-image/jansi/**",
+        "META-INF/versions/9/OSGI-INF/MANIFEST.MF",
+    )
 }
 
 kotlin {
@@ -47,6 +50,7 @@ dependencies {
     implementation("androidx.work:work-runtime-ktx:2.10.2")
     implementation("com.google.android.material:material:1.13.0")
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
+    implementation("com.github.mwiede:jsch:2.28.9")
     implementation("io.modelcontextprotocol:kotlin-sdk-server:0.10.0")
     implementation("io.ktor:ktor-server-cio:3.2.3")
     implementation("io.ktor:ktor-server-content-negotiation:3.2.3")

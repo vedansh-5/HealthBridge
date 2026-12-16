@@ -64,14 +64,37 @@ internal class SyncSettings(context: Context) {
     val status get() = prefs.getString("status", "Ready.")!!
     val hasToken get() = prefs.contains("token")
     fun token() = TokenVault.open(requireNotNull(prefs.getString("token", null)))
+    val peer get() = prefs.getString("ssh_host", null)?.let { host ->
+        SshPeer(host, requireNotNull(prefs.getString("ssh_pin", null)))
+    }
+
+    fun pair(server: SshPeer) {
+        check(!enabled)
+        val edit = prefs.edit().remove("token").remove("origin")
+        if (peer != server) edit.remove("next")
+        check(edit.putString("ssh_host", server.host).putString("ssh_pin", server.fingerprint)
+            .putString("status", "Private server verified. Sync is off.").commit())
+    }
+
+    fun forgetPeer() {
+        check(!enabled)
+        check(prefs.edit().remove("ssh_host").remove("ssh_pin").remove("next")
+            .putString("status", "Phone unpaired. Sync is off.").commit())
+        PhoneKey.forget()
+    }
 
     fun enable(url: String, selected: String, start: LocalDate, newToken: String) {
-        uploadAddress(url)
+        check(!enabled)
+        val server = peer
+        if (server == null) uploadAddress(url)
+        else require(url.isEmpty() && newToken.isEmpty()) { "Unpair before changing transports." }
         require(selected.matches(Regex("[A-Za-z0-9_]+(\\.[A-Za-z0-9_]+)+"))) { "Choose a source package from the scan." }
         require(start <= LocalDate.now(zone)) { "The first date must be today or earlier." }
         val changed = url != origin || selected != source || first != start
         val edit = prefs.edit()
-        if (newToken.isNotEmpty()) {
+        if (server != null) {
+            edit.remove("token")
+        } else if (newToken.isNotEmpty()) {
             require(newToken.length >= 32 && newToken.none { it.isWhitespace() }) { "Enter the server's upload credential." }
             edit.putString("token", TokenVault.seal(newToken))
         } else {

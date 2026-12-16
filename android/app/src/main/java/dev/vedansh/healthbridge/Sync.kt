@@ -80,24 +80,43 @@ internal object Sync {
             val first = prefs.first
             val resume = prefs.next
             var date = if (rebuild || resume == null) first else maxOf(first, minOf(resume, today.minusDays(2)))
-            val token = prefs.token()
-            val url = uploadAddress(prefs.origin)
-            if (rebuild) prefs.resumeFrom(first)
-            while (date <= today && prefs.isCurrent(version)) {
-                currentCoroutineContext().ensureActive()
-                val end = minOf(date.plusDays(6), today)
-                val days = hc.snapshots(prefs.source, prefs.zone, date, end, granted)
-                for (day in days) {
+            if (date < today.minusDays(29) && HealthPermission.PERMISSION_READ_HEALTH_DATA_HISTORY !in granted) {
+                throw SecurityException("History access required")
+            }
+            val source = prefs.source
+            val zone = prefs.zone
+            val permissions = granted.intersect(categories.map { it.permission }.toSet())
+            if (permissions.isEmpty()) throw SecurityException("Health read access required")
+
+            suspend fun transfer(send: suspend (String) -> Unit) {
+                if (rebuild && prefs.isCurrent(version)) prefs.resumeFrom(first)
+                while (date <= today && prefs.isCurrent(version)) {
                     currentCoroutineContext().ensureActive()
-                    if (!prefs.isCurrent(version)) return@withLock
-                    // A grant can be revoked from system settings during a backfill.
-                    if (!hc.permissionController.getGrantedPermissions().containsAll(granted.intersect(categories.map { it.permission }.toSet()))) {
-                        throw SecurityException("Read permissions changed")
+                    val end = minOf(date.plusDays(20), today)
+                    val days = hc.snapshots(source, zone, date, end, granted)
+                    for (day in days) {
+                        currentCoroutineContext().ensureActive()
+                        if (!prefs.isCurrent(version)) return
+                        // A grant can be revoked in system settings during a backfill.
+                        if (!hc.permissionController.getGrantedPermissions().containsAll(permissions)) {
+                            throw SecurityException("Read permissions changed")
+                        }
+                        send(day.toString())
+                        date = LocalDate.parse(day.getString("day")).plusDays(1)
+                        synchronized(this@Sync) { if (prefs.isCurrent(version)) prefs.resumeFrom(date) }
                     }
-                    upload(url, token, day.toString()) { prefs.isCurrent(version) }
-                    date = LocalDate.parse(day.getString("day")).plusDays(1)
-                    synchronized(this@Sync) { if (prefs.isCurrent(version)) prefs.resumeFrom(date) }
                 }
+            }
+
+            val peer = prefs.peer
+            if (peer != null) {
+                PrivateUpload.connect(peer) { channel ->
+                    transfer { json -> channel.upload(json) { prefs.isCurrent(version) } }
+                }
+            } else {
+                val token = prefs.token()
+                val url = uploadAddress(prefs.origin)
+                transfer { json -> upload(url, token, json) { prefs.isCurrent(version) } }
             }
             if (prefs.isCurrent(version)) prefs.status("Last sync completed at ${Instant.now()}.")
         }
@@ -105,6 +124,7 @@ internal object Sync {
 
     fun message(e: Exception) = when (e) {
         is SecurityException -> "Check Health Connect read access, including history access for older dates."
+        is PairingError -> e.message ?: "Private connection unavailable."
         is UploadError -> "Sync paused. The server returned HTTP ${e.code}."
         is IOException -> "Server unavailable. Check the address and connection."
         else -> "Sync interrupted. Check permissions and settings, then retry."

@@ -3,9 +3,12 @@ package dev.vedansh.healthbridge
 import android.content.Context
 import androidx.health.connect.client.HealthConnectClient
 import androidx.health.connect.client.permission.HealthPermission
+import androidx.health.connect.client.records.ExerciseSessionRecord
 import androidx.work.*
 import java.io.IOException
-import java.time.Instant
+import java.time.ZonedDateTime
+import java.time.format.DateTimeFormatter
+import java.time.format.FormatStyle
 import java.time.LocalDate
 import java.util.concurrent.TimeUnit
 import kotlin.coroutines.resume
@@ -25,22 +28,56 @@ import okhttp3.RequestBody.Companion.toRequestBody
 internal class UploadError(val code: Int) : IOException("Server returned HTTP $code.")
 
 internal object Sync {
-    private const val work = "healthbridge-periodic-sync"
+    internal const val work = "healthbridge-periodic-sync"
+    internal const val workouts = "healthbridge-workout-check"
     private val lock = Mutex()
     private val http = OkHttpClient.Builder().followRedirects(false).followSslRedirects(false)
         .callTimeout(25, TimeUnit.SECONDS).build()
 
-    fun schedule(context: Context) {
+    @Synchronized fun schedule(context: Context) {
+        val prefs = SyncSettings(context)
+        if (!prefs.enabled) return
         val limits = Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED)
             .setRequiresBatteryNotLow(true).build()
-        WorkManager.getInstance(context).enqueueUniquePeriodicWork(work, ExistingPeriodicWorkPolicy.KEEP,
+        val manager = WorkManager.getInstance(context)
+        manager.enqueueUniquePeriodicWork(work, ExistingPeriodicWorkPolicy.KEEP,
             PeriodicWorkRequestBuilder<SyncWorker>(6, TimeUnit.HOURS).setConstraints(limits).build())
+        if (prefs.afterWorkouts) {
+            manager.enqueueUniquePeriodicWork(workouts, ExistingPeriodicWorkPolicy.KEEP,
+                PeriodicWorkRequestBuilder<SyncWorker>(15, TimeUnit.MINUTES)
+                    .setInitialDelay(15, TimeUnit.MINUTES)
+                    .setInputData(workDataOf("workouts" to true)).setConstraints(limits).build())
+        } else manager.cancelUniqueWork(workouts)
+    }
+
+    suspend fun setWorkoutChecks(context: Context, enabled: Boolean) = withContext(Dispatchers.IO) {
+        val prefs = SyncSettings(context)
+        val version = prefs.version
+        val token = if (enabled) {
+            check(prefs.enabled)
+            val hc = HealthConnectClient.getOrCreate(context)
+            val granted = hc.permissionController.getGrantedPermissions()
+            require(HealthPermission.getReadPermission(ExerciseSessionRecord::class) in granted &&
+                HealthPermission.PERMISSION_READ_HEALTH_DATA_IN_BACKGROUND in granted) {
+                "Allow workouts and background reads to check for new sessions."
+            }
+            prefs.workoutToken ?: hc.newWorkoutToken(prefs.source)
+        } else null
+        synchronized(this@Sync) {
+            if (prefs.isCurrent(version)) {
+                prefs.setWorkoutToken(token)
+                schedule(context)
+            }
+        }
     }
 
     @Synchronized fun disable(context: Context) {
         SyncSettings(context).disable()
         http.dispatcher.cancelAll()
-        WorkManager.getInstance(context).cancelUniqueWork(work)
+        WorkManager.getInstance(context).apply {
+            cancelUniqueWork(work)
+            cancelUniqueWork(workouts)
+        }
     }
 
     internal suspend fun upload(url: String, token: String, json: String, enabled: () -> Boolean) =
@@ -65,7 +102,9 @@ internal object Sync {
             }
         }
 
-    suspend fun run(context: Context, background: Boolean, rebuild: Boolean = false) = withContext(Dispatchers.IO) {
+    suspend fun run(
+        context: Context, background: Boolean, rebuild: Boolean = false, workoutsOnly: Boolean = false,
+    ) = withContext(Dispatchers.IO) {
         lock.withLock {
             val prefs = SyncSettings(context)
             if (!prefs.enabled) return@withLock
@@ -76,49 +115,76 @@ internal object Sync {
                 prefs.status("Use Sync now or grant background read access.")
                 return@withLock
             }
-            val today = LocalDate.now(prefs.zone)
-            val first = prefs.first
-            val resume = prefs.next
-            var date = if (rebuild || resume == null) first else maxOf(first, minOf(resume, today.minusDays(2)))
-            if (date < today.minusDays(29) && HealthPermission.PERMISSION_READ_HEALTH_DATA_HISTORY !in granted) {
-                throw SecurityException("History access required")
-            }
             val source = prefs.source
             val zone = prefs.zone
+            val today = LocalDate.now(zone)
+            val first = prefs.first
+            val resume = prefs.next
+            val oldToken = prefs.workoutToken
             val permissions = granted.intersect(categories.map { it.permission }.toSet())
             if (permissions.isEmpty()) throw SecurityException("Health read access required")
+            fun current() = prefs.isCurrent(version) && (!workoutsOnly || prefs.workoutToken == oldToken)
+
+            val changes = if (workoutsOnly) {
+                if (oldToken == null || HealthPermission.getReadPermission(ExerciseSessionRecord::class) !in granted) {
+                    return@withLock
+                }
+                hc.workoutChanges(oldToken, source, zone, first, today)
+            } else null
+            if (changes != null && changes.dates.isEmpty()) {
+                synchronized(this@Sync) {
+                    if (current() && oldToken != changes.nextToken) prefs.setWorkoutToken(changes.nextToken)
+                }
+                return@withLock
+            }
+            val start = if (changes != null || rebuild || resume == null) first
+                else maxOf(first, minOf(resume, today.minusDays(2)))
+            if ((changes?.dates?.minOrNull() ?: start) < today.minusDays(29) &&
+                HealthPermission.PERMISSION_READ_HEALTH_DATA_HISTORY !in granted) {
+                throw SecurityException("History access required")
+            }
 
             suspend fun transfer(send: suspend (String) -> Unit) {
-                if (rebuild && prefs.isCurrent(version)) prefs.resumeFrom(first)
-                while (date <= today && prefs.isCurrent(version)) {
+                if (rebuild && current()) prefs.resumeFrom(first)
+                for (batch in syncBatches(start, today, changes?.dates)) {
                     currentCoroutineContext().ensureActive()
-                    val end = minOf(date.plusDays(20), today)
-                    val days = hc.snapshots(source, zone, date, end, granted)
+                    if (!current()) return
+                    val days = hc.snapshots(source, zone, batch.first, batch.last, granted)
                     for (day in days) {
                         currentCoroutineContext().ensureActive()
-                        if (!prefs.isCurrent(version)) return
+                        if (!current()) return
                         // A grant can be revoked in system settings during a backfill.
                         if (!hc.permissionController.getGrantedPermissions().containsAll(permissions)) {
                             throw SecurityException("Read permissions changed")
                         }
                         send(day.toString())
-                        date = LocalDate.parse(day.getString("day")).plusDays(1)
-                        synchronized(this@Sync) { if (prefs.isCurrent(version)) prefs.resumeFrom(date) }
+                        if (!workoutsOnly) {
+                            val next = LocalDate.parse(day.getString("day")).plusDays(1)
+                            synchronized(this@Sync) { if (current()) prefs.resumeFrom(next) }
+                        }
                     }
                 }
             }
 
+            if (!current()) return@withLock
             val peer = prefs.peer
             if (peer != null) {
                 PrivateUpload.connect(peer) { channel ->
-                    transfer { json -> channel.upload(json) { prefs.isCurrent(version) } }
+                    transfer { json -> channel.upload(json, ::current) }
                 }
             } else {
                 val token = prefs.token()
                 val url = uploadAddress(prefs.origin)
-                transfer { json -> upload(url, token, json) { prefs.isCurrent(version) } }
+                transfer { json -> upload(url, token, json, ::current) }
             }
-            if (prefs.isCurrent(version)) prefs.status("Last sync completed at ${Instant.now()}.")
+            synchronized(this@Sync) {
+                if (current()) {
+                    // A failed or interrupted transfer must leave the change token available for retry.
+                    if (changes != null) prefs.setWorkoutToken(changes.nextToken)
+                    val local = ZonedDateTime.now(zone).format(DateTimeFormatter.ofLocalizedDateTime(FormatStyle.SHORT))
+                    prefs.status(if (workoutsOnly) "Workout synced · $local" else "Last synced · $local")
+                }
+            }
         }
     }
 
@@ -136,7 +202,7 @@ class SyncWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
         val prefs = SyncSettings(applicationContext)
         val version = prefs.version
         return try {
-            Sync.run(applicationContext, background = true)
+            Sync.run(applicationContext, background = true, workoutsOnly = inputData.getBoolean("workouts", false))
             Result.success()
         } catch (e: CancellationException) {
             throw e

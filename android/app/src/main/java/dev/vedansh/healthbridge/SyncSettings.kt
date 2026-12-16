@@ -63,6 +63,12 @@ internal class SyncSettings(context: Context) {
     val next: LocalDate? get() = prefs.getString("next", null)?.let(LocalDate::parse)
     val status get() = prefs.getString("status", "Ready.")!!
     val hasToken get() = prefs.contains("token")
+    val workoutToken get() = prefs.getString("workout_token", null)
+    val afterWorkouts get() = workoutToken != null
+    fun setWorkoutToken(token: String?) {
+        check(token == null || enabled)
+        check(prefs.edit().putString("workout_token", token).commit())
+    }
     fun token() = TokenVault.open(requireNotNull(prefs.getString("token", null)))
     val peer get() = prefs.getString("ssh_host", null)?.let { host ->
         SshPeer(host, requireNotNull(prefs.getString("ssh_pin", null)))
@@ -101,13 +107,13 @@ internal class SyncSettings(context: Context) {
             require(hasToken && url == origin) { "Enter an upload credential for this server." }
         }
         if (changed) edit.remove("next")
-        check(edit.putString("origin", url).putString("source", selected).putString("zone", zone.id)
+        check(edit.remove("workout_token").putString("origin", url).putString("source", selected).putString("zone", zone.id)
             .putString("first", start.toString()).putBoolean("enabled", true)
             .putString("version", UUID.randomUUID().toString()).putString("status", "Sync enabled.").commit())
     }
 
     fun disable() {
-        check(prefs.edit().putBoolean("enabled", false).putString("version", UUID.randomUUID().toString())
+        check(prefs.edit().remove("workout_token").putBoolean("enabled", false).putString("version", UUID.randomUUID().toString())
             .putString("status", "Sync is off.").commit())
     }
 

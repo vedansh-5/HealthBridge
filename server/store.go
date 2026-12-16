@@ -42,6 +42,8 @@ type Stats struct {
 }
 
 type Session struct {
+	// Populated only when reading an authenticated Hevy export. Keep sets out of daily payloads.
+	sets            []HevySet
 	Start           time.Time        `json:"start"`
 	End             time.Time        `json:"end"`
 	Type            string           `json:"type"`
@@ -81,6 +83,7 @@ type Snapshot struct {
 	Checked    []string           `json:"checked"`
 	Metrics    map[string]Reading `json:"metrics"`
 	Detail     *Measurements      `json:"measurements,omitempty"`
+	HevyExport []HevyWorkout      `json:"hevy_export,omitempty"`
 }
 
 var packageName = regexp.MustCompile(`^[A-Za-z0-9_]+(\.[A-Za-z0-9_]+)+$`)
@@ -116,6 +119,9 @@ func (s Snapshot) valid(now time.Time) bool {
 		if !seen[key] || !value.valid(key, loc, s.Day) {
 			return false
 		}
+	}
+	if s.HevyExport != nil {
+		return s.validExport(loc)
 	}
 	return s.Detail == nil || s.Detail.valid(loc, s.Day, s.CapturedAt)
 }
@@ -245,6 +251,20 @@ func (s *Store) encrypt(value any, aad []byte) ([]byte, error) {
 }
 
 func (s *Store) put(ctx context.Context, d Snapshot) error {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if d.Source == hevySource {
+		importing := d.HevyExport != nil
+		if err := s.reconcileHevy(ctx, tx, &d); err != nil {
+			return err
+		}
+		if importing {
+			return tx.Commit()
+		}
+	}
 	measurements := d.Detail
 	d.Detail = nil
 	rev := d.CapturedAt.UnixMilli()
@@ -260,11 +280,6 @@ func (s *Store) put(ctx context.Context, d Snapshot) error {
 			return err
 		}
 	}
-	tx, err := s.db.BeginTx(ctx, nil)
-	if err != nil {
-		return err
-	}
-	defer tx.Rollback()
 	result, err := tx.ExecContext(ctx, `INSERT INTO days(source,zone,day,revision,body) VALUES(?,?,?,?,?)
 		ON CONFLICT(source,zone,day) DO UPDATE SET revision=excluded.revision, body=excluded.body
 		WHERE excluded.revision > days.revision`, d.Source, d.Zone, d.Day, rev, body)
@@ -285,6 +300,20 @@ func (s *Store) put(ctx context.Context, d Snapshot) error {
 	return tx.Commit()
 }
 
+func (s *Store) decryptDay(body, aad []byte) (Snapshot, error) {
+	var d Snapshot
+	n := s.seal.NonceSize()
+	if len(body) < n+s.seal.Overhead() {
+		return d, errors.New("invalid snapshot")
+	}
+	plain, err := s.seal.Open(nil, body[:n], body[n:], aad)
+	if err != nil {
+		return d, err
+	}
+	err = json.Unmarshal(plain, &d)
+	return d, err
+}
+
 // clause is a fixed SQL fragment supplied by the store's callers. All user input is bound.
 func (s *Store) visit(ctx context.Context, clause string, args []any, fn func(Snapshot) error) error {
 	rows, err := s.db.QueryContext(ctx, "SELECT source,zone,day,revision,body FROM days "+clause, args...)
@@ -299,18 +328,11 @@ func (s *Store) visit(ctx context.Context, clause string, args []any, fn func(Sn
 		if err := rows.Scan(&src, &zone, &day, &rev, &body); err != nil {
 			return err
 		}
-		n := s.seal.NonceSize()
-		if len(body) < n+s.seal.Overhead() {
-			return errors.New("invalid snapshot")
-		}
-		plain, err := s.seal.Open(nil, body[:n], body[n:], rowKey(src, zone, day, rev))
+		d, err := s.decryptDay(body, rowKey(src, zone, day, rev))
 		if err != nil {
 			return err
 		}
-		var d Snapshot
-		if err := json.Unmarshal(plain, &d); err != nil {
-			return err
-		}
+		d.includeHevyHistory()
 		if err := fn(d); err != nil {
 			return err
 		}

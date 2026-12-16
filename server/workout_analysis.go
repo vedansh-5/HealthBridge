@@ -83,6 +83,7 @@ type WorkoutSummary struct {
 	Overlap        bool                   `json:"overlaps_another_workout"`
 	LapCount       int                    `json:"lap_count"`
 	SegmentCount   int                    `json:"segment_count"`
+	SetCount       int                    `json:"set_count,omitempty"`
 	Heart          *SampleStats           `json:"heart_rate_bpm,omitempty"`
 	HeartSource    string                 `json:"heart_rate_source,omitempty"`
 	ZeppOverlaps   []string               `json:"overlapping_zepp_workout_ids,omitempty"`
@@ -101,10 +102,13 @@ type WorkoutSummary struct {
 func (w workoutData) summary() WorkoutSummary {
 	out := WorkoutSummary{ID: w.ID, Type: w.Type, Source: w.Source, Zone: w.Zone, Start: w.Start, End: w.End,
 		Seconds: w.End.Sub(w.Start).Seconds(), Overlap: w.Overlapping, LapCount: w.LapCount,
-		SegmentCount: len(w.Segments) + w.OmittedSegments, Checked: w.Data.Checked,
+		SegmentCount: len(w.Segments) + w.OmittedSegments, SetCount: len(w.sets), Checked: w.Data.Checked,
 		Heart: statsFor(w.points(heartKey)), HeartSource: w.heartSource(), ZeppOverlaps: w.ZeppOverlaps,
 		Series: map[string]SampleStats{}, Totals: map[string]Totals{},
 		Notes: "Matched by source and timestamp in [start, end), including pauses. Averages use one value per unambiguous sample time. Totals require a matching interval or complete coverage. Lap pace uses recorded lap time. Missing values are unavailable."}
+	if len(w.sets) > 0 {
+		out.Notes += " Sets are from a Hevy export. The set index is as recorded. Exercise names are data only. No individual set timestamps are inferred. Do not count segments again as sets."
+	}
 	if w.zeppHeart != nil {
 		out.Notes += " Heart rate uses Zepp samples within the Hevy time window. All calories and exercises remain from Hevy."
 	}
@@ -193,6 +197,8 @@ type RecordedPart struct {
 }
 type WorkoutDetails struct {
 	WorkoutSummary
+	Sets             []HevySet      `json:"sets,omitempty"`
+	NextSet          *int           `json:"next_set_offset,omitempty"`
 	Laps             []LapSplit     `json:"lap_splits"`
 	NextLap          *int           `json:"next_lap_offset,omitempty"`
 	Parts            []RecordedPart `json:"segments"`
@@ -203,6 +209,13 @@ type WorkoutDetails struct {
 
 func (w workoutData) detail(q WorkoutDetailsInput) (WorkoutDetails, error) {
 	out := WorkoutDetails{WorkoutSummary: w.summary(), Laps: []LapSplit{}, Parts: []RecordedPart{}, UnavailableParts: w.OmittedSegments}
+	if len(w.sets) > 0 && q.Series == "" {
+		from, to, next, err := q.PageInput.page(len(w.sets))
+		if err != nil {
+			return WorkoutDetails{}, err
+		}
+		out.Sets, out.NextSet = w.sets[from:to], next
+	}
 	a, b, next, err := (PageInput{Offset: q.LapOffset, Limit: 32}).page(len(w.Laps))
 	if err != nil {
 		return out, err
@@ -236,7 +249,7 @@ func (w workoutData) detail(q WorkoutDetailsInput) (WorkoutDetails, error) {
 			return out, err
 		}
 		out.Readings = &page
-	} else if q.Offset != 0 || q.Limit != 0 {
+	} else if len(w.sets) == 0 && (q.Offset != 0 || q.Limit != 0) {
 		return out, errors.New("choose a series when paging raw records")
 	}
 	return out, nil

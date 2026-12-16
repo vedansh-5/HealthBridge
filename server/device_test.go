@@ -90,10 +90,14 @@ func TestAndroidRoundTrip(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer cleanup()
+	testPackage := "dev.vedansh.healthbridge.test"
+	if os.Getenv("HB_TEST_ISOLATED") == "1" {
+		testPackage = "dev.vedansh.healthbridge.fixture.test"
+	}
 	out, err := exec.CommandContext(ctx, adb, "-d", "shell", "am", "instrument", "-w",
 		"-e", "class", "dev.vedansh.healthbridge.LinkTest",
 		"-e", "fixturePort", strconv.Itoa(port), "-e", "fixtureCredential", upload,
-		"dev.vedansh.healthbridge.test/androidx.test.runner.AndroidJUnitRunner").Output()
+		testPackage+"/androidx.test.runner.AndroidJUnitRunner").Output()
 	if err != nil || !strings.Contains(string(out), "OK (1 test)") {
 		t.Fatalf("USB fixture failed. Check the debug and test packages. Exit error %v", err)
 	}
@@ -101,7 +105,14 @@ func TestAndroidRoundTrip(t *testing.T) {
 		t.Fatal(err)
 	}
 	inventory, err := store.inventory(ctx)
-	if err != nil || len(inventory.Sources) != 1 || len(inventory.Sources[0].Checked) != len(metricKinds) {
+	if err != nil || len(inventory.Sources) != 2 {
+		t.Fatal("expected two distinct sources")
+	}
+	catalog := map[string]int{}
+	for _, origin := range inventory.Sources {
+		catalog[origin.Source] = len(origin.Checked)
+	}
+	if catalog[zeppSource] != len(metricKinds) || catalog[hevySource] != 1 {
 		t.Fatal("phone and server metric catalogs differ")
 	}
 }
@@ -124,7 +135,7 @@ func verifySyntheticSleep(ctx context.Context, origin, token string, phone bool)
 	}
 	var args any = map[string]string{"metric": "sleep"}
 	if !phone {
-		args = Range{"example.fixture", "Asia/Kolkata", "sleep", "2025-01-31", "2025-01-31"}
+		args = Range{zeppSource, "Asia/Kolkata", "sleep", "2025-01-31", "2025-01-31"}
 	}
 	response, err := session.CallTool(ctx, &mcp.CallToolParams{Name: "read_daily_metric", Arguments: args})
 	if err != nil || response.IsError {
@@ -156,7 +167,7 @@ func verifySyntheticWorkout(ctx context.Context, session *mcp.ClientSession) err
 		return json.Unmarshal(data, out)
 	}
 	var list WorkoutList
-	if err := query("list_workouts", map[string]string{"source": "example.fixture", "zone": "Asia/Kolkata",
+	if err := query("list_workouts", map[string]string{"source": zeppSource, "zone": "Asia/Kolkata",
 		"from": "2025-01-31", "through": "2025-01-31"}, &list); err != nil || len(list.Sessions) != 1 {
 		return fmt.Errorf("missing fixture workout: %v", err)
 	}
@@ -182,6 +193,21 @@ func verifySyntheticWorkout(ctx context.Context, session *mcp.ClientSession) err
 		if p := recovery.Points[i]; p.Drop == nil || *p.Drop != drop {
 			return fmt.Errorf("recovery mismatch at index %d", i)
 		}
+	}
+	var gym WorkoutList
+	if err := query("list_workouts", map[string]string{"source": hevySource, "zone": "Asia/Kolkata",
+		"from": "2025-01-31", "through": "2025-01-31"}, &gym); err != nil || len(gym.Sessions) != 1 {
+		return fmt.Errorf("missing secondary workout: %v", err)
+	}
+	var lifted WorkoutDetails
+	if err := query("get_workout_details", WorkoutRef{ID: gym.Sessions[0].ID}, &lifted); err != nil {
+		return err
+	}
+	kcal := lifted.Totals["total_kcal"].Value
+	if lifted.HeartSource != zeppSource || lifted.Source != hevySource || lifted.Heart == nil ||
+		len(lifted.Parts) != 1 || lifted.Parts[0].Repetitions != 8 || len(lifted.ZeppOverlaps) != 1 ||
+		lifted.ZeppOverlaps[0] != id || kcal == nil || *kcal != 61 || len(lifted.Totals) != 1 {
+		return fmt.Errorf("source alignment, repetitions or calories changed during sync")
 	}
 	return nil
 }

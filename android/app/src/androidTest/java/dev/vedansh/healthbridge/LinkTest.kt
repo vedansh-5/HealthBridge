@@ -28,7 +28,7 @@ class LinkTest {
         require(port in 1024..65535)
         val upload = requireNotNull(args.getString("fixtureCredential"))
         val origin = "http://127.0.0.1:$port"
-        val source = "example.fixture"
+        val source = ZEPP
         val zone = ZoneId.of("Asia/Kolkata")
         val date = LocalDate.of(2025, 1, 31)
         val start = date.atStartOfDay(zone).toInstant()
@@ -42,6 +42,10 @@ class LinkTest {
         val grants = categories.mapTo(mutableSetOf()) { it.permission }
         val days = client.snapshots(source, zone, date, date, grants, detail = DetailScope.ALL_HR)
         Sync.upload(uploadAddress(origin), upload, days.single().toString()) { true }
+
+        val gym = hevyFixture(end.plusSeconds(60))
+        val update = gym.hevyUpdate(JSONObject(), zone, hevyTestGrants, changesOnly = false)
+        Sync.upload(uploadAddress(origin), upload, update.days.single().toString()) { true }
 
         val selection = ReportRequest(source, zone, DateSpan(date, date), setOf("steps", "sleep"))
         val session = PhoneMcp(Report(selection, client.snapshots(source, zone, date, date, grants, selection.keys)))

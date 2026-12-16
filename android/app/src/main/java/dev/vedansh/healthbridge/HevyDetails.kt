@@ -1,5 +1,6 @@
 package dev.vedansh.healthbridge
 
+import android.annotation.SuppressLint
 import android.content.Context
 import android.health.connect.HealthConnectException
 import android.health.connect.HealthConnectManager
@@ -73,8 +74,11 @@ internal class HevyDetails(private val read: suspend (List<String>) -> List<Plat
             }
         }
 
+        // The ext19 SDK lists these methods as API 36 in api-versions.xml.
+        // Health Connect delivers them through U extension 19, checked in finish().
+        @SuppressLint("NewApi")
         @RequiresExtension(extension = UPSIDE_DOWN_CAKE, version = 19)
-        internal fun attach(payload: JSONObject, session: PlatformSession) {
+        private fun attach(payload: JSONObject, session: PlatformSession) {
             check(session.metadata.dataOrigin.packageName == HEVY)
             check(Instant.parse(payload.getString("start")) == session.startTime &&
                 Instant.parse(payload.getString("end")) == session.endTime)

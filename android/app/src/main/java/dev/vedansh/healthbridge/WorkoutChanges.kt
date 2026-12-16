@@ -35,9 +35,13 @@ internal suspend fun HealthConnectClient.workoutChanges(
             val workout = (change as? UpsertionChange)?.record as? ExerciseSessionRecord ?: continue
             if (workout.metadata.dataOrigin.packageName != source) continue
             val start = workout.startTime.atZone(zone).toLocalDate()
-            val end = workout.endTime.atZone(zone).toLocalDate()
-            if (start in first..today) dates.add(start)
-            if (end in first..today) dates.add(end)
+            val recoveryEnd = workout.endTime.plusSeconds(WorkoutSamples.RECOVERY_WINDOW_SECONDS)
+                .atZone(zone).toLocalDate()
+            var date = maxOf(first, start)
+            while (date <= minOf(today, recoveryEnd)) {
+                dates.add(date)
+                date = date.plusDays(1)
+            }
         }
         cursor = page.nextChangesToken
     } while (page.hasMore)

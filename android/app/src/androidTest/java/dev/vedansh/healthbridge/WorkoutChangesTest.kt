@@ -57,6 +57,15 @@ class WorkoutChangesTest {
         assertTrue(hc.workoutChanges(delta.nextToken, origin, zone, start, today).dates.isEmpty())
     }
 
+    @Test fun lateFinishIncludesRecoveryOnTheFollowingDayOnlyWhenAvailable() = runBlocking {
+        val hc = FakeHealthConnectClient(origin)
+        val token = cursor(hc)
+        // The one-hour sessions end at 23:57 local time.
+        hc.insertRecords(listOf(workout(start, 1377), workout(today, 1377)))
+        val delta = hc.workoutChanges(token, origin, zone, start, today)
+        assertEquals(setOf(start, start.plusDays(1), today), delta.dates)
+    }
+
     @Test fun anExpiredCursorRechecksOnlyTheSelectedRecentRange() = runBlocking {
         val hc = FakeHealthConnectClient(origin)
         val token = cursor(hc)

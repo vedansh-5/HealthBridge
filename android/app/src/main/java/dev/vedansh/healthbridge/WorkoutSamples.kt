@@ -37,7 +37,7 @@ internal class WorkoutSamples(
     private val lookback = first.minusDays(1).atStartOfDay(zone).toInstant()
 
     fun exercise(start: Instant, end: Instant) {
-        if (end.plusSeconds(330) >= from && start < until) workouts.add(start to end)
+        if (end.plusSeconds(RECOVERY_WINDOW_SECONDS) >= from && start < until) workouts.add(start to end)
     }
 
     fun session(record: ExerciseSessionRecord, json: JSONObject) {
@@ -63,7 +63,7 @@ internal class WorkoutSamples(
         val heart = key == "heart_rate_bpm"
         if (key !in sampleKeys) return
         if (!(heart && scope == DetailScope.ALL_HR) && workouts.none { (start, end) ->
-                at >= start && (at < end || heart && at <= end.plusSeconds(330))
+                at >= start && (at < end || heart && at <= end.plusSeconds(RECOVERY_WINDOW_SECONDS))
             }) return
         day(at).points.add(key, JSONObject().put("at", at.toString()).put("value", value))
     }
@@ -136,6 +136,8 @@ internal class WorkoutSamples(
     }
 
     companion object {
+        // Five-minute recovery with a thirty-second tolerance on either side.
+        const val RECOVERY_WINDOW_SECONDS = 330L
         private val sampleKeys = setOf("heart_rate_bpm", "speed_m_s", "power_w", "steps_per_min",
             "cycling_rpm", "hrv_rmssd_ms", "oxygen_saturation_percent", "respiratory_rate_per_min", "vo2_max_ml_kg_min")
     }

@@ -78,7 +78,7 @@ func serveStdio(ctx context.Context, httpClient *http.Client, transport mcp.Tran
 // authenticated, encrypted stream. It never echoes a snapshot or a credential.
 func receive(ctx context.Context, client *http.Client, in io.Reader, out io.Writer) error {
 	scan := bufio.NewScanner(in)
-	scan.Buffer(make([]byte, 4096), (512<<10)+1)
+	scan.Buffer(make([]byte, 4096), maxDayBytes+len("CHECK ")+1)
 	for scan.Scan() {
 		body, validate := bytes.CutPrefix(scan.Bytes(), []byte("CHECK "))
 		method, path := http.MethodPut, "/v1/days"

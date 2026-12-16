@@ -48,13 +48,22 @@ type Session struct {
 	StagesMS        map[string]int64 `json:"stages_ms,omitempty"`
 	Segments        []ExercisePart   `json:"segments,omitempty"`
 	LapCount        int              `json:"lap_count,omitempty"`
+	Laps            []Lap            `json:"laps,omitempty"`
 	OmittedSegments int              `json:"omitted_segments,omitempty"`
 }
 
 type ExercisePart struct {
-	Type        string `json:"type"`
-	DurationMS  int64  `json:"duration_ms"`
-	Repetitions int    `json:"repetitions,omitempty"`
+	Type        string     `json:"type"`
+	DurationMS  int64      `json:"duration_ms"`
+	Repetitions int        `json:"repetitions,omitempty"`
+	Start       *time.Time `json:"start,omitempty"`
+	End         *time.Time `json:"end,omitempty"`
+}
+
+type Lap struct {
+	Start  time.Time `json:"start"`
+	End    time.Time `json:"end"`
+	Length *float64  `json:"length_m,omitempty"`
 }
 
 type Reading struct {
@@ -71,6 +80,7 @@ type Snapshot struct {
 	CapturedAt time.Time          `json:"captured_at"`
 	Checked    []string           `json:"checked"`
 	Metrics    map[string]Reading `json:"metrics"`
+	Detail     *Measurements      `json:"measurements,omitempty"`
 }
 
 var packageName = regexp.MustCompile(`^[A-Za-z0-9_]+(\.[A-Za-z0-9_]+)+$`)
@@ -107,7 +117,7 @@ func (s Snapshot) valid(now time.Time) bool {
 			return false
 		}
 	}
-	return true
+	return s.Detail == nil || s.Detail.valid(loc, s.Day, s.CapturedAt)
 }
 
 func (r Reading) valid(key string, loc *time.Location, day string) bool {
@@ -129,11 +139,24 @@ func (r Reading) valid(key string, loc *time.Location, day string) bool {
 				key == "workouts" && (len(v.StagesMS) != 0 || v.Type == "sleep") {
 				return false
 			}
-			if v.LapCount < 0 || v.LapCount > 100000 || len(v.Segments) > 256 || v.OmittedSegments < 0 || v.OmittedSegments > 100000 {
+			if v.LapCount < 0 || v.LapCount > 100000 || len(v.Laps) > 4096 || (len(v.Laps) > 0 && v.LapCount != len(v.Laps)) || len(v.Segments) > 256 || v.OmittedSegments < 0 || v.OmittedSegments > 100000 {
 				return false
+			}
+			previous := v.Start
+			for _, lap := range v.Laps {
+				if lap.Start.Before(previous) || !lap.End.After(lap.Start) || lap.End.After(v.End) ||
+					lap.Length != nil && (*lap.Length < 0 || *lap.Length > 1_000_000) {
+					return false
+				}
+				previous = lap.End
 			}
 			for _, segment := range v.Segments {
 				if !sessionType.MatchString(segment.Type) || segment.DurationMS < 0 || segment.DurationMS > v.End.Sub(v.Start).Milliseconds() || segment.Repetitions < 0 || segment.Repetitions > 100000 {
+					return false
+				}
+				if (segment.Start == nil) != (segment.End == nil) || segment.Start != nil &&
+					(segment.Start.Before(v.Start) || segment.End.After(v.End) || segment.End.Before(*segment.Start) ||
+						segment.End.Sub(*segment.Start).Milliseconds() != segment.DurationMS) {
 					return false
 				}
 			}
@@ -186,6 +209,10 @@ func openStore(path string, key []byte) (*Store, error) {
 	_, err = db.Exec(`CREATE TABLE IF NOT EXISTS days (
 		source TEXT NOT NULL, zone TEXT NOT NULL, day TEXT NOT NULL,
 		revision INTEGER NOT NULL, body BLOB NOT NULL, PRIMARY KEY(source, zone, day)
+	);
+	CREATE TABLE IF NOT EXISTS measurements (
+		source TEXT NOT NULL, zone TEXT NOT NULL, day TEXT NOT NULL,
+		revision INTEGER NOT NULL, body BLOB NOT NULL, PRIMARY KEY(source, zone, day)
 	)`)
 	if err != nil {
 		db.Close()
@@ -205,21 +232,57 @@ func rowKey(source, zone, day string, revision int64) []byte {
 	return fmt.Appendf(nil, "%s\x00%s\x00%s\x00%d", source, zone, day, revision)
 }
 
-func (s *Store) put(ctx context.Context, d Snapshot) error {
-	plain, err := json.Marshal(d)
+func (s *Store) encrypt(value any, aad []byte) ([]byte, error) {
+	plain, err := json.Marshal(value)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	nonce := make([]byte, s.seal.NonceSize())
 	if _, err = rand.Read(nonce); err != nil {
+		return nil, err
+	}
+	return s.seal.Seal(nonce, nonce, plain, aad), nil
+}
+
+func (s *Store) put(ctx context.Context, d Snapshot) error {
+	measurements := d.Detail
+	d.Detail = nil
+	rev := d.CapturedAt.UnixMilli()
+	key := rowKey(d.Source, d.Zone, d.Day, rev)
+	body, err := s.encrypt(d, key)
+	if err != nil {
 		return err
 	}
-	rev := d.CapturedAt.UnixMilli()
-	body := s.seal.Seal(nonce, nonce, plain, rowKey(d.Source, d.Zone, d.Day, rev))
-	_, err = s.db.ExecContext(ctx, `INSERT INTO days(source,zone,day,revision,body) VALUES(?,?,?,?,?)
+	var detail []byte
+	if measurements != nil {
+		detail, err = s.encrypt(measurements, seriesKey(key))
+		if err != nil {
+			return err
+		}
+	}
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	result, err := tx.ExecContext(ctx, `INSERT INTO days(source,zone,day,revision,body) VALUES(?,?,?,?,?)
 		ON CONFLICT(source,zone,day) DO UPDATE SET revision=excluded.revision, body=excluded.body
 		WHERE excluded.revision > days.revision`, d.Source, d.Zone, d.Day, rev, body)
-	return err
+	if err != nil {
+		return err
+	}
+	if n, err := result.RowsAffected(); err != nil || n == 0 {
+		return err
+	}
+	if measurements == nil {
+		_, err = tx.ExecContext(ctx, "DELETE FROM measurements WHERE source=? AND zone=? AND day=?", d.Source, d.Zone, d.Day)
+	} else {
+		_, err = tx.ExecContext(ctx, "INSERT OR REPLACE INTO measurements(source,zone,day,revision,body) VALUES(?,?,?,?,?)", d.Source, d.Zone, d.Day, rev, detail)
+	}
+	if err != nil {
+		return err
+	}
+	return tx.Commit()
 }
 
 // clause is a fixed SQL fragment supplied by the store's callers. All user input is bound.

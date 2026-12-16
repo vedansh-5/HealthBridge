@@ -20,6 +20,7 @@ import (
 )
 
 const readScope = "health:read"
+const maxDayBytes = 8 << 20
 
 type OAuth struct {
 	Resource, Issuer, Endpoint, ClientID, Secret, Owner string
@@ -132,7 +133,7 @@ func newHandler(s *Store, upload, read string, oauth *OAuth) (http.Handler, erro
 			return
 		}
 		var d Snapshot
-		dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 512<<10))
+		dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxDayBytes))
 		dec.DisallowUnknownFields()
 		if err := dec.Decode(&d); err != nil || dec.Decode(&struct{}{}) != io.EOF || !d.valid(time.Now()) {
 			http.Error(w, "invalid daily snapshot", http.StatusBadRequest)
@@ -156,7 +157,9 @@ func newHandler(s *Store, upload, read string, oauth *OAuth) (http.Handler, erro
 			http.Error(w, "origin denied", http.StatusForbidden)
 			return
 		}
-		r.Body = http.MaxBytesReader(w, r.Body, 1<<20)
+		if r.URL.Path != "/v1/days" && r.URL.Path != "/v1/validate" {
+			r.Body = http.MaxBytesReader(w, r.Body, 1<<20)
+		}
 		mux.ServeHTTP(w, r)
 	}), nil
 }

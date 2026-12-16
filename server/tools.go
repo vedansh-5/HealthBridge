@@ -119,6 +119,11 @@ func (s *Store) days(ctx context.Context, q Range, maxDays int) (Days, error) {
 			day.Status = "no_records"
 		}
 		if val, ok := d.Metrics[q.Metric]; ok {
+			if q.Metric == "workouts" {
+				for i, v := range val.Sessions {
+					val.Sessions[i] = workoutPreview(v)
+				}
+			}
 			day.Value = &val
 			day.Status = "observed"
 		}
@@ -217,7 +222,7 @@ func readTool(name, title, description string) *mcp.Tool {
 	}}
 }
 
-const serverVersion = "0.4.0"
+const serverVersion = "0.6.0"
 
 func newMCP(s *Store) *mcp.Server {
 	server := mcp.NewServer(&mcp.Implementation{Name: "healthbridge", Version: serverVersion}, nil)
@@ -243,5 +248,6 @@ func newMCP(s *Store) *mcp.Server {
 			return nil, out, err
 		})
 	addReportTools(server, s)
+	addWorkoutTools(server, s)
 	return server
 }

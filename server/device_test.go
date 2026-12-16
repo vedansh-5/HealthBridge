@@ -115,7 +115,7 @@ func verifySyntheticSleep(ctx context.Context, origin, token string, phone bool)
 	}
 	defer session.Close()
 	tools, err := session.ListTools(ctx, nil)
-	want := 6
+	want := 12
 	if phone {
 		want = 3
 	}

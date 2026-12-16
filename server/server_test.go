@@ -99,7 +99,7 @@ func TestPhoneUploadToMCP(t *testing.T) {
 	}
 	defer session.Close()
 	tools, err := session.ListTools(ctx, nil)
-	if err != nil || len(tools.Tools) != 6 {
+	if err != nil || len(tools.Tools) != 12 {
 		t.Fatalf("tool discovery: %v", err)
 	}
 	for _, tool := range tools.Tools {

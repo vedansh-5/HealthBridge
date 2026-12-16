@@ -28,7 +28,8 @@ type Measurements struct {
 	Intervals map[string][]Interval `json:"intervals,omitempty"`
 }
 
-var pointMetrics = []string{"heart_rate_bpm", "speed_m_s", "power_w", "steps_per_min", "cycling_rpm"}
+var pointMetrics = []string{"heart_rate_bpm", "speed_m_s", "power_w", "steps_per_min", "cycling_rpm",
+	"hrv_rmssd_ms", "oxygen_saturation_percent", "respiratory_rate_per_min", "vo2_max_ml_kg_min"}
 var intervalMetrics = []string{"distance_m", "steps", "active_kcal", "total_kcal", "elevation_m", "floors"}
 
 func validMeasurement(key string, v *float64) bool {

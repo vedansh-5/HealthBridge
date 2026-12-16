@@ -78,6 +78,7 @@ func (t *WorkoutTotal) include(v Session) {
 
 type Workout struct {
 	Session
+	ID      string  `json:"workout_id"`
 	Seconds float64 `json:"elapsed_seconds"`
 }
 
@@ -115,9 +116,8 @@ func (s *Store) workouts(ctx context.Context, q WorkoutQuery) (WorkoutList, erro
 		if d.partial(loc) {
 			out.PartialDays = append(out.PartialDays, key)
 		}
-		sessions := d.Metrics["workouts"].Sessions
-		slices.SortStableFunc(sessions, func(a, b Session) int { return a.Start.Compare(b.Start) })
-		for _, v := range sessions {
+		for _, item := range identifyWorkouts(d, loc) {
+			v := workoutPreview(item.Session)
 			total := out.ByType[v.Type]
 			total.include(v)
 			out.ByType[v.Type] = total
@@ -126,9 +126,8 @@ func (s *Store) workouts(ctx context.Context, q WorkoutQuery) (WorkoutList, erro
 					next := index
 					out.NextOffset = &next
 				} else {
-					v.Start = v.Start.In(loc)
-					v.End = v.End.In(loc)
-					out.Sessions = append(out.Sessions, Workout{v, v.End.Sub(v.Start).Seconds()})
+					item.Session = v
+					out.Sessions = append(out.Sessions, item)
 					parts += len(v.Segments)
 				}
 			}
@@ -149,7 +148,7 @@ func addReportTools(server *mcp.Server, s *Store) {
 			out, err := s.recovery(ctx, q)
 			return nil, out, err
 		})
-	mcp.AddTool(server, readTool("list_workouts", "Workout sessions", "List workouts by local start date over up to 31 days, with types, elapsed seconds and recorded segments, laps or repetitions when present. Use next_offset for another page. Type totals cover the full window."),
+	mcp.AddTool(server, readTool("list_workouts", "Workout sessions", "Find workout_id values by local start date, up to 31 days. Use these IDs with the workout detail, heart rate, zones, recovery and comparison tools. Includes a segment preview and lap counts. Use next_offset to continue. Type totals cover the full window."),
 		func(ctx context.Context, _ *mcp.CallToolRequest, q WorkoutQuery) (*mcp.CallToolResult, WorkoutList, error) {
 			out, err := s.workouts(ctx, q)
 			return nil, out, err

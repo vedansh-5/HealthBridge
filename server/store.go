@@ -139,7 +139,7 @@ func (r Reading) valid(key string, loc *time.Location, day string) bool {
 				key == "workouts" && (len(v.StagesMS) != 0 || v.Type == "sleep") {
 				return false
 			}
-			if v.LapCount < 0 || v.LapCount > 100000 || len(v.Laps) > 4096 || (len(v.Laps) > 0 && v.LapCount != len(v.Laps)) || len(v.Segments) > 256 || v.OmittedSegments < 0 || v.OmittedSegments > 100000 {
+			if v.LapCount < 0 || v.LapCount > 100000 || len(v.Laps) > 4096 || (len(v.Laps) > 0 && v.LapCount != len(v.Laps)) || len(v.Segments) > 4096 || v.OmittedSegments < 0 || v.OmittedSegments > 100000 {
 				return false
 			}
 			previous := v.Start

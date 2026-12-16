@@ -12,6 +12,7 @@ import (
 	"os/exec"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -50,11 +51,13 @@ func TestAndroidRoundTrip(t *testing.T) {
 		t.Fatal(err)
 	}
 	mux := http.NewServeMux()
+	var advanced atomic.Bool
 	mux.Handle("/", handler)
 	mux.HandleFunc("PUT /test/phone", func(w http.ResponseWriter, r *http.Request) {
 		var phone struct {
-			Port  int
-			Token string
+			Port     int
+			Token    string
+			Advanced bool
 		}
 		if !same(r.Header.Get("Authorization"), "Bearer "+upload) ||
 			json.NewDecoder(http.MaxBytesReader(w, r.Body, 1024)).Decode(&phone) != nil ||
@@ -62,6 +65,7 @@ func TestAndroidRoundTrip(t *testing.T) {
 			w.WriteHeader(http.StatusBadRequest)
 			return
 		}
+		advanced.Store(phone.Advanced)
 		forwarded, cleanup, err := bridge("forward", phone.Port)
 		if err != nil {
 			t.Errorf("device forward: %v", err)
@@ -76,7 +80,7 @@ func TestAndroidRoundTrip(t *testing.T) {
 		}}
 		defer transport.CloseIdleConnections()
 		usb := context.WithValue(ctx, oauth2.HTTPClient, &http.Client{Transport: transport})
-		if err := verifySyntheticSleep(usb, fmt.Sprintf("http://127.0.0.1:%d", phone.Port), phone.Token, true); err != nil {
+		if err := verifySyntheticSleep(usb, fmt.Sprintf("http://127.0.0.1:%d", phone.Port), phone.Token, true, false); err != nil {
 			t.Errorf("on-device MCP: %v", err)
 			w.WriteHeader(http.StatusBadGateway)
 			return
@@ -101,7 +105,7 @@ func TestAndroidRoundTrip(t *testing.T) {
 	if err != nil || !strings.Contains(string(out), "OK (1 test)") {
 		t.Fatalf("USB fixture failed. Check the debug and test packages. Exit error %v", err)
 	}
-	if err := verifySyntheticSleep(ctx, srv.URL, read, false); err != nil {
+	if err := verifySyntheticSleep(ctx, srv.URL, read, false, advanced.Load()); err != nil {
 		t.Fatal(err)
 	}
 	inventory, err := store.inventory(ctx)
@@ -117,7 +121,7 @@ func TestAndroidRoundTrip(t *testing.T) {
 	}
 }
 
-func verifySyntheticSleep(ctx context.Context, origin, token string, phone bool) error {
+func verifySyntheticSleep(ctx context.Context, origin, token string, phone, advanced bool) error {
 	client := mcp.NewClient(&mcp.Implementation{Name: "usb-test", Version: "1"}, nil)
 	httpClient := oauth2.NewClient(ctx, oauth2.StaticTokenSource(&oauth2.Token{AccessToken: token}))
 	session, err := client.Connect(ctx, &mcp.StreamableClientTransport{Endpoint: origin + "/mcp", HTTPClient: httpClient}, nil)
@@ -149,12 +153,12 @@ func verifySyntheticSleep(ctx context.Context, origin, token string, phone bool)
 		return fmt.Errorf("sleep stage did not survive the round trip")
 	}
 	if !phone {
-		return verifySyntheticWorkout(ctx, session)
+		return verifySyntheticWorkout(ctx, session, advanced)
 	}
 	return nil
 }
 
-func verifySyntheticWorkout(ctx context.Context, session *mcp.ClientSession) error {
+func verifySyntheticWorkout(ctx context.Context, session *mcp.ClientSession, advanced bool) error {
 	query := func(name string, args any, out any) error {
 		response, err := session.CallTool(ctx, &mcp.CallToolParams{Name: name, Arguments: args})
 		if err != nil || response.IsError {
@@ -212,6 +216,18 @@ func verifySyntheticWorkout(ctx context.Context, session *mcp.ClientSession) err
 		len(lifted.Parts) != 1 || lifted.Parts[0].Repetitions != 8 || len(lifted.ZeppOverlaps) != 1 ||
 		lifted.ZeppOverlaps[0] != id || kcal == nil || *kcal != 61 || len(lifted.Totals) != 1 {
 		return fmt.Errorf("source alignment, repetitions or calories changed during sync")
+	}
+	if lifted.Hevy == nil || lifted.Hevy.Status != "exported_sets" || lifted.Hevy.Rows != 1 {
+		return fmt.Errorf("incorrect set coverage after repeat import")
+	}
+	part := lifted.Parts[0]
+	if advanced {
+		if lifted.RPE == nil || *lifted.RPE != 6 || part.SetIndex == nil || *part.SetIndex != 0 ||
+			part.Weight == nil || *part.Weight != 27.5 || part.RPE == nil || *part.RPE != 7.5 {
+			return fmt.Errorf("native lifting measurements changed during sync")
+		}
+	} else if lifted.RPE != nil || part.SetIndex != nil || part.Weight != nil || part.RPE != nil {
+		return fmt.Errorf("unexpected native lifting measurements")
 	}
 	return nil
 }

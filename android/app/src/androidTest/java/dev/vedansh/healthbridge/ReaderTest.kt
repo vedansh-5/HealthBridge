@@ -6,6 +6,7 @@ import androidx.health.connect.client.records.HeartRateRecord
 import androidx.health.connect.client.records.HeartRateVariabilityRmssdRecord
 import androidx.health.connect.client.records.SleepSessionRecord
 import androidx.health.connect.client.records.StepsRecord
+import androidx.health.connect.client.permission.HealthPermission
 import androidx.health.connect.client.records.metadata.DataOrigin
 import androidx.health.connect.client.records.metadata.Metadata
 import androidx.health.connect.client.request.AggregateRequest
@@ -32,6 +33,24 @@ class ReaderTest {
     private val midnight = date.atStartOfDay(zone).toInstant()
     private val source = "example.fixture"
     private val granted = categories.mapTo(mutableSetOf()) { it.permission }
+
+    @Test fun earliestDayRespectsSourcePermissionAndTimeZone() = runBlocking {
+        val client = FakeHealthConnectClient(source)
+        val history = granted + HealthPermission.PERMISSION_READ_HEALTH_DATA_HISTORY
+        assertEquals(null, client.firstAvailableDay(source, zone, history))
+        client.insertRecords(listOf(
+            StepsRecord(midnight, null, midnight.plusSeconds(120), null, 10, Metadata.manualEntry()),
+            HeartRateVariabilityRmssdRecord(midnight.minusSeconds(1), null, 18.0, Metadata.manualEntry()),
+        ))
+        client.setPackageName("example.other")
+        client.insertRecords(listOf(
+            HeartRateVariabilityRmssdRecord(midnight.minusSeconds(360000), null, 20.0, Metadata.manualEntry()),
+        ))
+        assertEquals(date.minusDays(1), client.firstAvailableDay(source, zone, history))
+        assertEquals(date, client.firstAvailableDay(source, zone, history -
+            HealthPermission.getReadPermission(HeartRateVariabilityRmssdRecord::class)))
+        assertTrue(runCatching { client.firstAvailableDay(source, zone, granted) }.isFailure)
+    }
 
     private suspend fun FakeHealthConnectClient.read(vararg keys: String): JSONObject =
         snapshots(source, zone, date, date, granted, keys.toSet(), sleepByWakeDay = true).single()

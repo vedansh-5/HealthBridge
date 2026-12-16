@@ -85,6 +85,29 @@ private val segmentNames = names(ExerciseSegment::class.java, "EXERCISE_SEGMENT_
 private fun session(start: Instant, end: Instant, type: String) = JSONObject()
     .put("start", start.toString()).put("end", end.toString()).put("type", type)
 
+internal fun workoutSession(r: ExerciseSessionRecord, details: WorkoutSamples?): JSONObject {
+    val kind = exerciseNames[r.exerciseType] ?: "type_${r.exerciseType}"
+    val value = session(r.startTime, r.endTime, kind)
+    details?.session(r, value)
+    if (r.laps.isNotEmpty()) value.put("lap_count", r.laps.size)
+    if (r.segments.isNotEmpty()) {
+        val parts = JSONArray()
+        val limit = if (details == null) 256 else 4096
+        // Do not upload GPS coordinates, free-form titles or notes.
+        for (part in r.segments.take(limit)) {
+            val type = segmentNames[part.segmentType] ?: "type_${part.segmentType}"
+            val row = JSONObject().put("type", type)
+                .put("duration_ms", Duration.between(part.startTime, part.endTime).toMillis())
+            if (details != null) row.put("start", part.startTime.toString()).put("end", part.endTime.toString())
+            if (part.repetitions > 0) row.put("repetitions", part.repetitions)
+            parts.put(row)
+        }
+        value.put("segments", parts)
+        if (parts.length() < r.segments.size) value.put("omitted_segments", r.segments.size - parts.length())
+    }
+    return value
+}
+
 private val rawReaders = listOf(
     raw<SleepSessionRecord>("sleep") { r, w ->
         val value = session(r.startTime, r.endTime, "sleep")
@@ -100,25 +123,7 @@ private val rawReaders = listOf(
         w.at(attribution)?.session("sleep", value)
     },
     raw<ExerciseSessionRecord>("workouts") { r, w ->
-        val kind = exerciseNames[r.exerciseType] ?: "type_${r.exerciseType}"
-        val value = session(r.startTime, r.endTime, kind)
-        w.details?.session(r, value)
-        if (r.laps.isNotEmpty()) value.put("lap_count", r.laps.size)
-        if (r.segments.isNotEmpty()) {
-            val parts = JSONArray()
-            val limit = if (w.details == null) 256 else 4096
-            // Do not upload GPS coordinates, free-form titles or notes.
-            for (part in r.segments.take(limit)) {
-                val type = segmentNames[part.segmentType] ?: "type_${part.segmentType}"
-                val row = JSONObject().put("type", type)
-                    .put("duration_ms", Duration.between(part.startTime, part.endTime).toMillis())
-                if (w.details != null) row.put("start", part.startTime.toString()).put("end", part.endTime.toString())
-                if (part.repetitions > 0) row.put("repetitions", part.repetitions)
-                parts.put(row)
-            }
-            value.put("segments", parts)
-            if (parts.length() < r.segments.size) value.put("omitted_segments", r.segments.size - parts.length())
-        }
+        val value = workoutSession(r, w.details)
         w.at(r.startTime)?.session("workouts", value)
     },
     point<RestingHeartRateRecord>("resting_heart_rate_bpm") { it.time to it.beatsPerMinute.toDouble() },

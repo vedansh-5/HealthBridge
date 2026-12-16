@@ -13,8 +13,10 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 internal const val ZEPP = "com.huami.watch.hmwatchmanager"
+internal const val HEVY = "com.hevy"
 internal fun reportSourceName(source: String) = when {
     source == ZEPP -> "Zepp"
+    source == HEVY -> "Hevy"
     source.startsWith("com.android.healthconnect.phone.") -> "This phone"
     else -> source
 }

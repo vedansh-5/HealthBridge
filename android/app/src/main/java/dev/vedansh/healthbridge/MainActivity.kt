@@ -194,7 +194,8 @@ open class MainActivity : ComponentActivity() {
         val settings = SyncSettings(this)
         if (!settings.enabled || manualSync?.isActive == true) return
         syncNow.isEnabled = false
-        status.text = "Syncing ${sourceLabel(settings.source)}…"
+        val names = sourceLabel(settings.source) + if (settings.hevyEnabled) " + Hevy" else ""
+        status.text = "Syncing $names…"
         manualSync = lifecycleScope.launch {
             try {
                 Sync.run(this@MainActivity, background = false)

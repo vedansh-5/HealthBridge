@@ -64,6 +64,7 @@ class ScreensTest {
                 fun has(label: String) = labels.any { it.text.toString() == label }
                 check(has("Sync now") == prefs.enabled)
                 check(has("After workouts") == prefs.enabled)
+                check(has("Hevy workouts") == (prefs.enabled && prefs.source != HEVY))
                 check(has("Enable sync") != prefs.enabled)
                 check(has("Verify connection") == (prefs.peer != null))
                 check(has("Pair a private server") == (!prefs.enabled && prefs.peer == null))

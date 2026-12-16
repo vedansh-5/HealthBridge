@@ -97,7 +97,8 @@ class SyncActivity : ComponentActivity() {
             header.space(6)
             header.divider()
             header.space(6)
-            header.label("${sourceLabel(source)}  ·  $destination")
+            val names = sourceLabel(source) + if (prefs.hevyEnabled) " + Hevy" else ""
+            header.label("$names  ·  $destination")
         } else {
             header.label("Sync is off", 22f)
             header.hint("Choose a source, date range and server before turning it on.")
@@ -117,6 +118,15 @@ class SyncActivity : ComponentActivity() {
                     }
                 }
                 hint("Android can delay checks. The phone uploads changed workout days once your source saves them.")
+            }
+            if (source != HEVY) view.panel().apply {
+                val caption = prefs.hevyStatus ?: "Include all available sessions and their calorie estimates"
+                controls += toggle("Hevy workouts", caption, prefs.hevyEnabled) { desired ->
+                    Sync.setHevy(this@SyncActivity, desired)
+                    render()
+                    if (desired) runSync(full = false, hevyOnly = true)
+                }
+                hint("Hevy sends saved workouts to Health Connect. This switch syncs them separately to the same server. It skips notes, titles and body measurements.")
             }
         }
         view.space(12)
@@ -272,9 +282,14 @@ class SyncActivity : ComponentActivity() {
             else "Available in the last three days · " + keys.joinToString(", ") { it.replace('_', ' ') }
     }
 
-    private fun runSync(full: Boolean) = perform(if (full) "Refreshing your history…" else "Syncing recent data…") {
-        Sync.run(this@SyncActivity, background = false, rebuild = full)
-        status.text = prefs.status
+    private fun runSync(full: Boolean, hevyOnly: Boolean = false) = perform(when {
+        full -> "Refreshing your history…"
+        hevyOnly -> "Checking Hevy workouts…"
+        else -> "Syncing recent data…"
+    }) {
+        Sync.run(this@SyncActivity, background = false, rebuild = full, hevyOnly = hevyOnly)
+        render()
+        if (hevyOnly) status.text = prefs.hevyStatus
     }
 
     private fun perform(label: String, task: suspend () -> Unit) {

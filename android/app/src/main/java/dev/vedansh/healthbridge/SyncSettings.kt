@@ -13,6 +13,7 @@ import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
+import org.json.JSONObject
 
 internal fun uploadAddress(origin: String): String {
     val url = requireNotNull(origin.toHttpUrlOrNull()) { "Enter a valid HTTPS server origin." }
@@ -65,8 +66,26 @@ internal class SyncSettings(context: Context) {
     val hasToken get() = prefs.contains("token")
     val workoutToken get() = prefs.getString("workout_token", null)
     val afterWorkouts get() = workoutToken != null
+    val hevyEnabled get() = enabled && source != HEVY && prefs.getBoolean("hevy", false)
+    val hevyStatus get() = prefs.getString("hevy_status", null)
     val lastWorkoutCheck get() = prefs.getString("last_check", null)
     val detail get() = DetailScope.valueOf(prefs.getString("detail", DetailScope.SUMMARY.name)!!)
+
+    fun setHevy(on: Boolean) {
+        check(enabled && source != HEVY)
+        if (hevyEnabled == on) return
+        check(prefs.edit().putBoolean("hevy", on).remove("hevy_status").remove("hevy_state")
+            .putString("version", UUID.randomUUID().toString()).commit())
+    }
+
+    fun hevyState(): JSONObject = prefs.getString("hevy_state", null)?.let { JSONObject(TokenVault.open(it)) }
+        ?: JSONObject()
+
+    fun hevyChecked(checkpoint: JSONObject, message: String) {
+        check(hevyEnabled)
+        check(prefs.edit().putString("hevy_state", TokenVault.seal(checkpoint.toString()))
+            .putString("hevy_status", message).commit())
+    }
 
     fun setDetail(scope: DetailScope) {
         if (detail == scope) return
@@ -130,7 +149,8 @@ internal class SyncSettings(context: Context) {
     }
 
     fun disable() {
-        check(prefs.edit().remove("workout_token").remove("last_check").putBoolean("enabled", false).putString("version", UUID.randomUUID().toString())
+        check(prefs.edit().remove("hevy").remove("hevy_state").remove("hevy_status")
+            .remove("workout_token").remove("last_check").putBoolean("enabled", false).putString("version", UUID.randomUUID().toString())
             .putString("status", "Sync is off.").commit())
     }
 

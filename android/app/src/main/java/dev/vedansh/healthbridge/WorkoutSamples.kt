@@ -75,6 +75,13 @@ internal class WorkoutSamples(
             .put("end", end.toString()).put("value", value))
     }
 
+    fun totalCalories(record: TotalCaloriesBurnedRecord) {
+        checked.add("total_kcal")
+        interval("total_kcal", record.startTime, record.endTime, record.energy.inKilocalories)
+    }
+
+    fun measurementDates(): Set<LocalDate> = days.keys.toSet()
+
     suspend fun read(
         client: HealthConnectClient, source: String, granted: Set<String>, summaryKeys: Collection<String>,
     ) {
@@ -115,8 +122,7 @@ internal class WorkoutSamples(
             interval("active_kcal", r.startTime, r.endTime, r.energy.inKilocalories)
         }
         records(TotalCaloriesBurnedRecord::class, "total_kcal", false) { r ->
-            r as TotalCaloriesBurnedRecord
-            interval("total_kcal", r.startTime, r.endTime, r.energy.inKilocalories)
+            totalCalories(r as TotalCaloriesBurnedRecord)
         }
         records(ElevationGainedRecord::class, "elevation_m", false) { r ->
             r as ElevationGainedRecord

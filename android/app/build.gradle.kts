@@ -15,8 +15,8 @@ android {
         applicationId = "dev.vedansh.healthbridge"
         minSdk = 34
         targetSdk = 36
-        versionCode = 6
-        versionName = "0.6.0"
+        versionCode = 7
+        versionName = "0.7.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         buildConfigField("String", "SHARE_PACKAGE", "\"$sharePackage\"")
     }

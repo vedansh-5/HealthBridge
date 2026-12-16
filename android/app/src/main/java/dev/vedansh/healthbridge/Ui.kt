@@ -253,6 +253,7 @@ class PrivacyActivity : Activity() {
             label("Linked report", 20f)
             label("Linking a file writes selected measurements to that location as plain text. A cloud provider can retain and sync it. You can turn off updates and unlink the file separately from server sync.")
             label("Optional server sync", 20f)
+            label("The separate Hevy switch includes available workout times, recorded exercises, repetitions, laps and matching calorie intervals. It keeps the selected primary source separate. Stop server sync to turn off both sources.")
             label("Your server receives daily totals, sample summaries and session times. Workout detail adds timed readings, lap distances, segments and recovery. All heart rate includes readings outside workouts. Sync never sends routes, titles or notes. Turning sync off stops future uploads. Existing copies can still be read by connected clients.")
             action("Done") { finish() }
         }

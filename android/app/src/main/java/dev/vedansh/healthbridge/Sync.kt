@@ -102,8 +102,27 @@ internal object Sync {
             }
         }
 
+    @Synchronized fun setHevy(context: Context, on: Boolean) {
+        SyncSettings(context).setHevy(on)
+    }
+
+    private suspend fun withUpload(
+        prefs: SyncSettings, current: () -> Boolean, transfer: suspend (suspend (String) -> Unit) -> Unit,
+    ) {
+        if (!current()) return
+        val peer = prefs.peer
+        if (peer != null) {
+            PrivateUpload.connect(peer) { channel -> transfer { json -> channel.upload(json, current) } }
+        } else {
+            val token = prefs.token()
+            val url = uploadAddress(prefs.origin)
+            transfer { json -> upload(url, token, json, current) }
+        }
+    }
+
     suspend fun run(
         context: Context, background: Boolean, rebuild: Boolean = false, workoutsOnly: Boolean = false,
+        hevyOnly: Boolean = false,
     ) = withContext(Dispatchers.IO) {
         lock.withLock {
             val prefs = SyncSettings(context)
@@ -133,61 +152,82 @@ internal object Sync {
                 }
                 hc.workoutChanges(oldToken, source, zone, first, today)
             } else null
-            if (changes != null && changes.dates.isEmpty()) {
-                synchronized(this@Sync) {
-                    if (current()) prefs.workoutChecked(changes.nextToken, localTime())
+            // A secondary read failure must not prevent the normal primary upload.
+            var hevyError: Exception? = null
+            val hevy = if (prefs.hevyEnabled && current()) {
+                try {
+                    hc.hevyUpdate(prefs.hevyState(), zone, granted, workoutsOnly, rebuild)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    hevyError = e
+                    null
                 }
-                return@withLock
+            } else null
+            val changedDates = changes?.let {
+                // A gym session can be logged only in Hevy. Refresh the matching watch
+                // readings even when the watch has no new exercise session of its own.
+                if (source == ZEPP && scope == DetailScope.ALL_HR) {
+                    it.dates + hevy?.workoutDates.orEmpty().filter { day -> day in first..today }
+                } else it.dates
             }
+            val primary = !hevyOnly && (changedDates == null || changedDates.isNotEmpty())
             val start = if (changes != null || rebuild || resume == null) first
                 else maxOf(first, minOf(resume, today.minusDays(2)))
-            if ((changes?.dates?.minOrNull() ?: start) < today.minusDays(29) &&
+            if (primary && (changedDates?.minOrNull() ?: start) < today.minusDays(29) &&
                 HealthPermission.PERMISSION_READ_HEALTH_DATA_HISTORY !in granted) {
                 throw SecurityException("History access required")
             }
 
-            suspend fun transfer(send: suspend (String) -> Unit) {
-                if (rebuild && current()) prefs.resumeFrom(first)
-                val batchSize = if (scope == DetailScope.SUMMARY) 21 else 7
-                for (batch in syncBatches(start, today, changes?.dates, batchSize)) {
-                    currentCoroutineContext().ensureActive()
-                    if (!current()) return
-                    val days = hc.snapshots(source, zone, batch.first, batch.last, granted, detail = scope)
-                    for (day in days) {
-                        currentCoroutineContext().ensureActive()
-                        if (!current()) return
-                        // A grant can be revoked in system settings during a backfill.
-                        if (!hc.permissionController.getGrantedPermissions().containsAll(permissions)) {
-                            throw SecurityException("Read permissions changed")
-                        }
-                        send(day.toString())
-                        if (!workoutsOnly) {
-                            val next = LocalDate.parse(day.getString("day")).plusDays(1)
-                            synchronized(this@Sync) { if (current()) prefs.resumeFrom(next) }
-                        }
-                    }
+            suspend fun verifyGrants() {
+                currentCoroutineContext().ensureActive()
+                if (!current()) throw CancellationException("Sync settings changed")
+                if (!hc.permissionController.getGrantedPermissions().containsAll(granted)) {
+                    throw SecurityException("Read permissions changed")
                 }
             }
 
-            if (!current()) return@withLock
-            val peer = prefs.peer
-            if (peer != null) {
-                PrivateUpload.connect(peer) { channel ->
-                    transfer { json -> channel.upload(json, ::current) }
+            val uploading = primary || !hevy?.days.isNullOrEmpty()
+            if (uploading) withUpload(prefs, ::current) { send ->
+                if (primary) {
+                    if (rebuild && current()) prefs.resumeFrom(first)
+                    val batchSize = if (scope == DetailScope.SUMMARY) 21 else 7
+                    for (batch in syncBatches(start, today, changedDates, batchSize)) {
+                        currentCoroutineContext().ensureActive()
+                        if (!current()) return@withUpload
+                        val days = hc.snapshots(source, zone, batch.first, batch.last, granted, detail = scope)
+                        for (day in days) {
+                            verifyGrants()
+                            send(day.toString())
+                            if (!workoutsOnly) {
+                                val next = LocalDate.parse(day.getString("day")).plusDays(1)
+                                synchronized(this@Sync) { if (current()) prefs.resumeFrom(next) }
+                            }
+                        }
+                    }
                 }
-            } else {
-                val token = prefs.token()
-                val url = uploadAddress(prefs.origin)
-                transfer { json -> upload(url, token, json, ::current) }
+                for (day in hevy?.days.orEmpty()) {
+                    verifyGrants()
+                    send(day.toString())
+                }
             }
+
             synchronized(this@Sync) {
                 if (current()) {
-                    // A failed or interrupted transfer must leave the change token available for retry.
                     val local = localTime()
+                    // On an interrupted transfer the old change cursors remain usable for retry.
+                    if (hevy != null) {
+                        val hasDays = hevy.checkpoint.getJSONObject("days").length() > 0
+                        val status = if (hasDays) "Hevy checked · $local" else "Waiting for a Hevy workout in Health Connect"
+                        prefs.hevyChecked(hevy.checkpoint, status)
+                    }
                     if (changes != null) prefs.workoutChecked(changes.nextToken, local)
-                    prefs.status(if (workoutsOnly) "Workout synced · $local" else "Last synced · $local")
+                    if (uploading && !hevyOnly) {
+                        prefs.status(if (workoutsOnly) "Workout synced · $local" else "Last synced · $local")
+                    }
                 }
             }
+            hevyError?.let { throw it }
         }
     }
 

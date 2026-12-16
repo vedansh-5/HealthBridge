@@ -47,6 +47,13 @@ class LinkTest {
         val update = gym.hevyUpdate(JSONObject(), zone, hevyTestGrants, changesOnly = false)
         Sync.upload(uploadAddress(origin), upload, update.days.single().toString()) { true }
 
+        val csv = """title,start_time,end_time,exercise_title,set_index,set_type,weight_kg,reps,distance_km,duration_seconds,rpe
+            |Synthetic,2025-01-31 01:01,2025-01-31 01:11,Bench Press,0,normal,25.5,8,,,7
+        """.trimMargin()
+        val history = readHevyHistory(csv.byteInputStream(), zone)
+        val backfill = history.snapshots(end.plusSeconds(900)).single()
+        repeat(2) { Sync.upload(uploadAddress(origin), upload, backfill.toString()) { true } }
+
         val selection = ReportRequest(source, zone, DateSpan(date, date), setOf("steps", "sleep"))
         val session = PhoneMcp(Report(selection, client.snapshots(source, zone, date, date, grants, selection.keys)))
         try {

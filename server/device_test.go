@@ -204,6 +204,10 @@ func verifySyntheticWorkout(ctx context.Context, session *mcp.ClientSession) err
 		return err
 	}
 	kcal := lifted.Totals["total_kcal"].Value
+	if gym.Sessions[0].SetCount != 1 || len(lifted.Sets) != 1 || lifted.Sets[0].Exercise != "Bench Press" ||
+		lifted.Sets[0].Weight == nil || *lifted.Sets[0].Weight != 25.5 || lifted.Sets[0].Reps == nil || *lifted.Sets[0].Reps != 8 {
+		return fmt.Errorf("exported sets were lost or repeated")
+	}
 	if lifted.HeartSource != zeppSource || lifted.Source != hevySource || lifted.Heart == nil ||
 		len(lifted.Parts) != 1 || lifted.Parts[0].Repetitions != 8 || len(lifted.ZeppOverlaps) != 1 ||
 		lifted.ZeppOverlaps[0] != id || kcal == nil || *kcal != 61 || len(lifted.Totals) != 1 {

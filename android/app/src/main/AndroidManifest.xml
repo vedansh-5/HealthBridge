@@ -34,6 +34,7 @@
     <queries>
         <package android:name="com.google.android.apps.healthdata" />
         <package android:name="com.huami.watch.hmwatchmanager" />
+        <package android:name="com.hevy" />
         <intent>
             <action android:name="android.intent.action.SEND" />
             <data android:mimeType="text/plain" />

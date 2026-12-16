@@ -70,8 +70,17 @@ internal class SyncSettings(context: Context) {
     val hevyStatus get() = prefs.getString("hevy_status", null)
     val canImportHevy get() = enabled && (source == HEVY || hevyEnabled)
     val lastHevyImport get() = prefs.getString("hevy_imported", null)
-    fun importedHevy() {
-        check(prefs.edit().putString("hevy_imported", "Workout export synced · " + LocalDate.now(zone)).commit())
+    val hevyNotice get() = if (canImportHevy) prefs.getString("hevy_notice", null)?.let(TokenVault::open) else null
+
+    fun reviewHevy() = HevyReview(prefs.getString("hevy_review", null)?.let { JSONObject(TokenVault.open(it)) }
+        ?: JSONObject())
+
+    fun reviewedHevy(review: HevyReview, imported: Boolean = false) {
+        check(canImportHevy)
+        val edit = prefs.edit().putString("hevy_review", TokenVault.seal(review.state.toString()))
+            .putString("hevy_notice", review.notice(zone)?.let(TokenVault::seal))
+        if (imported) edit.putString("hevy_imported", "Workout export synced · " + LocalDate.now(zone))
+        check(edit.commit())
     }
     val lastWorkoutCheck get() = prefs.getString("last_check", null)
     val detail get() = DetailScope.valueOf(prefs.getString("detail", DetailScope.SUMMARY.name)!!)
@@ -80,6 +89,7 @@ internal class SyncSettings(context: Context) {
         check(enabled && source != HEVY)
         if (hevyEnabled == on) return
         check(prefs.edit().putBoolean("hevy", on).remove("hevy_status").remove("hevy_state").remove("hevy_imported")
+            .remove("hevy_review").remove("hevy_notice")
             .putString("version", UUID.randomUUID().toString()).commit())
     }
 
@@ -155,6 +165,7 @@ internal class SyncSettings(context: Context) {
 
     fun disable() {
         check(prefs.edit().remove("hevy").remove("hevy_state").remove("hevy_status").remove("hevy_imported")
+            .remove("hevy_review").remove("hevy_notice")
             .remove("workout_token").remove("last_check").putBoolean("enabled", false).putString("version", UUID.randomUUID().toString())
             .putString("status", "Sync is off.").commit())
     }

@@ -1,0 +1,6 @@
+#!/bin/sh
+# This file is the account's login shell AND the only route to the upload socket.
+set -eu
+[ "$#" -eq 2 ] && [ "$1" = -c ] && [ "$2" = healthbridge-upload ] &&
+    [ "${SSH_ORIGINAL_COMMAND:-}" = healthbridge-upload ] || exit 64
+exec /usr/bin/env -i /usr/bin/nc -N -U -w 45 /run/healthbridge-push.sock

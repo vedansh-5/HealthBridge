@@ -1,0 +1,13 @@
+[Unit]
+Description=Phone upload socket for HealthBridge
+
+[Socket]
+ListenStream=/run/healthbridge-push.sock
+SocketUser=healthbridge-push
+SocketMode=0600
+Accept=yes
+MaxConnections=2
+RemoveOnStop=yes
+
+[Install]
+WantedBy=sockets.target

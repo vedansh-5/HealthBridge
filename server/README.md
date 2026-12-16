@@ -76,6 +76,35 @@ Keep the group empty. The launcher starts a temporary process with just one cred
 
 Both commands require independent authorization on the host. Keep the upload path separate from the tool client. Do not grant a client unrestricted shell or administrator access. If access is provided by a tunnel, check the tunnel's account permissions before connecting to a populated database.
 
+### Upload-only SSH login
+
+For a server that already runs OpenSSH, a separate account can accept phone uploads on port 22. The phone signs in with its own Android Keystore key and verifies the server's ECDSA P-256 host key. An OpenSSH `restrict` rule disables forwarding, terminal allocation and user startup scripts. The [fixed login shell](deploy/phone-upload) accepts only `healthbridge-upload`. It passes the stream to an owner-only Unix socket. A short-lived receiver gets the upload credential. Neither the account nor the phone needs the database key or a read credential.
+
+These steps assume OpenSSH with strict key exchange, password and interactive login disabled, OpenBSD netcat at `/usr/bin/nc` and the private Linux service above. Start with unused paths and a new account. Save the phone's public key as a single line in `/run/phone.pub` and verify its fingerprint before installing it. Run from the server directory as an administrator.
+
+```sh
+set -eu
+test "$(wc -l < /run/phone.pub)" -eq 1
+grep -Eq '^ssh-rsa [a-zA-Z0-9+/]+=*$' /run/phone.pub
+ssh-keygen -lf /run/phone.pub
+install -m 0755 deploy/phone-upload /opt/healthbridge/
+home=/var/lib/healthbridge-push
+useradd --system --user-group --no-create-home --home-dir "$home" \
+  --shell /opt/healthbridge/phone-upload healthbridge-push
+install -d -m 0750 -o root -g healthbridge-push "$home" "$home/.ssh"
+(umask 077
+  { printf '%s' 'restrict,command="healthbridge-upload" '; cat /run/phone.pub; } > "$home/.ssh/authorized_keys"
+)
+chown root:healthbridge-push "$home/.ssh/authorized_keys"
+chmod 0640 "$home/.ssh/authorized_keys"
+install -m 0644 deploy/healthbridge-push.socket deploy/healthbridge-push@.service /etc/systemd/system/
+systemctl daemon-reload
+systemctl enable --now healthbridge-push.socket
+ssh-keygen -lf /etc/ssh/ssh_host_ecdsa_key.pub
+```
+
+Check the final fingerprint through a trusted server console before pairing. Never accept an unexplained key change. Keep the account out of the socket group and prevent it from editing its home, shell or authorized keys. To revoke access, remove the corresponding public key line as an administrator, stop the upload socket and terminate any active receiver sessions. The read service is independent.
+
 ### External OAuth
 
 An existing authorization server can handle sign-in. Set all of `HB_RESOURCE` (the exact public HTTPS URL ending in `/mcp`), `HB_ISSUER`, `HB_INTROSPECTION_URL`, `HB_CLIENT_ID`, `HB_CLIENT_SECRET` and `HB_OWNER_SUBJECT`. Serve the protected resource metadata paths through the TLS proxy as well.

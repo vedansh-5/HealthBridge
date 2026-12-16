@@ -36,14 +36,15 @@ class LinkTest {
         val client = FakeHealthConnectClient(source)
         client.insertRecords(listOf(SleepSessionRecord(start, null, end, null, Metadata.manualEntry(),
             stages = listOf(SleepSessionRecord.Stage(start, end, SleepSessionRecord.STAGE_TYPE_DEEP)))))
+        client.insertRecords(sampleRun(end.plusSeconds(60)))
         client.overrides.aggregate = stub(AggregationResult(setOf(DataOrigin(source)),
             mapOf(StepsRecord.COUNT_TOTAL to 1234L)))
         val grants = categories.mapTo(mutableSetOf()) { it.permission }
-        val days = client.snapshots(source, zone, date, date, grants)
+        val days = client.snapshots(source, zone, date, date, grants, detail = DetailScope.ALL_HR)
         Sync.upload(uploadAddress(origin), upload, days.single().toString()) { true }
 
         val selection = ReportRequest(source, zone, DateSpan(date, date), setOf("steps", "sleep"))
-        val session = PhoneMcp(Report(selection, days))
+        val session = PhoneMcp(Report(selection, client.snapshots(source, zone, date, date, grants, selection.keys)))
         try {
             val endpoint = session.start()
             val fixture = JSONObject().put("port", URI(endpoint).port).put("token", session.token)

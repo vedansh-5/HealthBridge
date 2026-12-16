@@ -43,11 +43,14 @@ private class DailyValues {
     }
 }
 
-private class Window(val zone: ZoneId, val days: Map<LocalDate, DailyValues>, val byWakeDay: Boolean) {
+private class Window(
+    val zone: ZoneId, val days: Map<LocalDate, DailyValues>, val byWakeDay: Boolean, val details: WorkoutSamples?,
+) {
     fun at(time: Instant) = days[time.atZone(zone).toLocalDate()]
 
     fun point(time: Instant, key: String, v: Double) {
         at(time)?.samples?.getOrPut(key) { SampleStats(v) }?.add(v)
+        details?.point(key, time, v)
     }
 }
 
@@ -99,14 +102,17 @@ private val rawReaders = listOf(
     raw<ExerciseSessionRecord>("workouts") { r, w ->
         val kind = exerciseNames[r.exerciseType] ?: "type_${r.exerciseType}"
         val value = session(r.startTime, r.endTime, kind)
+        w.details?.session(r, value)
         if (r.laps.isNotEmpty()) value.put("lap_count", r.laps.size)
         if (r.segments.isNotEmpty()) {
             val parts = JSONArray()
+            val limit = if (w.details == null) 256 else 4096
             // Do not upload GPS coordinates, free-form titles or notes.
-            for (part in r.segments.take(256)) {
+            for (part in r.segments.take(limit)) {
                 val type = segmentNames[part.segmentType] ?: "type_${part.segmentType}"
                 val row = JSONObject().put("type", type)
                     .put("duration_ms", Duration.between(part.startTime, part.endTime).toMillis())
+                if (w.details != null) row.put("start", part.startTime.toString()).put("end", part.endTime.toString())
                 if (part.repetitions > 0) row.put("repetitions", part.repetitions)
                 parts.put(row)
             }
@@ -162,11 +168,14 @@ internal suspend fun HealthConnectClient.snapshots(
     source: String, zone: ZoneId, first: LocalDate, last: LocalDate, granted: Set<String>,
     requested: Set<String>? = null,
     sleepByWakeDay: Boolean = false,
+    detail: DetailScope = DetailScope.SUMMARY,
 ): List<JSONObject> {
     require(ChronoUnit.DAYS.between(first, last) in 0..61)
     val captured = Instant.now()
     val days = generateSequence(first) { it.plusDays(1) }.takeWhile { it <= last }.associateWith { DailyValues() }
-    val window = Window(zone, days, sleepByWakeDay)
+    require(detail == DetailScope.SUMMARY || (requested == null && !sleepByWakeDay))
+    val capture = if (detail == DetailScope.SUMMARY) null else WorkoutSamples(detail, zone, first, last)
+    val window = Window(zone, days, sleepByWakeDay, capture)
     val allowed = categories.filter { it.permission in granted }.map { it.type }.toSet()
     val checked = mutableListOf<String>()
     val origins = setOf(DataOrigin(source))
@@ -177,10 +186,14 @@ internal suspend fun HealthConnectClient.snapshots(
         checked.addAll(reader.keys.filter(::wanted))
         // Interval reads are indexed by start time. Include the night before the first wake date.
         val series = reader.type == PowerRecord::class || reader.type == SpeedRecord::class
-        val overnight = sleepByWakeDay && reader.type == SleepSessionRecord::class
+        val overnight = (sleepByWakeDay && reader.type == SleepSessionRecord::class) ||
+            (capture != null && reader.type == ExerciseSessionRecord::class)
         val readStart = if (series || overnight) first.minusDays(1).atStartOfDay(zone).toInstant() else start
-        forEachRecord(reader.type, readStart, end, origins) { reader.add(it, window) }
+        forEachRecord(reader.type, readStart, end, origins) {
+            if (it.metadata.dataOrigin.packageName == source) reader.add(it, window)
+        }
     }
+    capture?.read(this, source, granted, checked)
     val activeTotals = totals.filter { it.type in allowed && wanted(it.key) }
     checked.addAll(activeTotals.map { it.key })
     val aggregateMetrics = activeTotals.map { it.metric }.toMutableSet()
@@ -214,5 +227,6 @@ internal suspend fun HealthConnectClient.snapshots(
         JSONObject().put("version", 1).put("source", source).put("zone", zone.id)
             .put("day", date.toString()).put("captured_at", captured.toString())
             .put("checked", JSONArray(checked)).put("metrics", values.readings)
+            .also { capture?.attach(date, it) }
     }
 }

@@ -137,5 +137,51 @@ func verifySyntheticSleep(ctx context.Context, origin, token string, phone bool)
 		output.Days[0].Value.Sessions[0].StagesMS["deep"] != 3600000 {
 		return fmt.Errorf("sleep stage did not survive the round trip")
 	}
+	if !phone {
+		return verifySyntheticWorkout(ctx, session)
+	}
+	return nil
+}
+
+func verifySyntheticWorkout(ctx context.Context, session *mcp.ClientSession) error {
+	query := func(name string, args any, out any) error {
+		response, err := session.CallTool(ctx, &mcp.CallToolParams{Name: name, Arguments: args})
+		if err != nil || response.IsError {
+			return fmt.Errorf("fixture %s failed: %v", name, err)
+		}
+		data, err := json.Marshal(response.StructuredContent)
+		if err != nil {
+			return err
+		}
+		return json.Unmarshal(data, out)
+	}
+	var list WorkoutList
+	if err := query("list_workouts", map[string]string{"source": "example.fixture", "zone": "Asia/Kolkata",
+		"from": "2025-01-31", "through": "2025-01-31"}, &list); err != nil || len(list.Sessions) != 1 {
+		return fmt.Errorf("missing fixture workout: %v", err)
+	}
+	id := list.Sessions[0].ID
+	var details WorkoutDetails
+	if err := query("get_workout_details", map[string]string{"workout_id": id, "series": "heart_rate_bpm"}, &details); err != nil {
+		return err
+	}
+	energy := details.Totals["active_kcal"]
+	if len(details.Laps) != 2 || details.Laps[0].Pace == nil || *details.Laps[0].Pace != 300 ||
+		len(details.Parts) != 2 || details.Parts[0].Heart == nil || details.Parts[0].Heart.Mean != 130 ||
+		details.Heart == nil || details.Heart.Mean != 140 || details.Heart.Max != 150 ||
+		details.Series["steps_per_min"].Mean != 172 || energy.Value == nil || *energy.Value != 19 ||
+		details.Readings == nil || len(details.Readings.Samples) != 3 ||
+		details.Readings.Samples[0].At.Sub(details.Start) != 125*time.Millisecond {
+		return fmt.Errorf("phone measurement, interval or split mismatch")
+	}
+	var recovery ExerciseRecovery
+	if err := query("get_workout_recovery", WorkoutRef{ID: id}, &recovery); err != nil || len(recovery.Points) != 3 {
+		return fmt.Errorf("fixture recovery failed: %v", err)
+	}
+	for i, drop := range []int{35, 40, 45} {
+		if p := recovery.Points[i]; p.Drop == nil || *p.Drop != drop {
+			return fmt.Errorf("recovery mismatch at index %d", i)
+		}
+	}
 	return nil
 }

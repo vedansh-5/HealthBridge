@@ -148,7 +148,7 @@ internal class PrivateUpload private constructor(private val input: InputStream,
     private suspend fun send(line: String, enabled: () -> Boolean) {
         require('\n' !in line && '\r' !in line)
         val data = (line + "\n").toByteArray()
-        if (data.size > (512 shl 10) + 1) throw UploadError(413)
+        if (data.size > (8 shl 20) + 1) throw UploadError(413)
         val status = withTimeoutOrNull(25_000) {
             runInterruptible(Dispatchers.IO) {
                 if (!enabled()) throw CancellationException("Sync disabled")

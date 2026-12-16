@@ -65,9 +65,26 @@ internal class SyncSettings(context: Context) {
     val hasToken get() = prefs.contains("token")
     val workoutToken get() = prefs.getString("workout_token", null)
     val afterWorkouts get() = workoutToken != null
+    val lastWorkoutCheck get() = prefs.getString("last_check", null)
+    val detail get() = DetailScope.valueOf(prefs.getString("detail", DetailScope.SUMMARY.name)!!)
+
+    fun setDetail(scope: DetailScope) {
+        if (detail == scope) return
+        val edit = prefs.edit().putString("detail", scope.name).putString("version", UUID.randomUUID().toString())
+        if (scope != DetailScope.SUMMARY) edit.remove("next")
+        check(edit.commit())
+    }
+
     fun setWorkoutToken(token: String?) {
         check(token == null || enabled)
-        check(prefs.edit().putString("workout_token", token).commit())
+        val edit = prefs.edit().putString("workout_token", token)
+        if (token == null) edit.remove("last_check")
+        check(edit.commit())
+    }
+
+    fun workoutChecked(token: String, time: String) {
+        check(enabled && afterWorkouts)
+        check(prefs.edit().putString("workout_token", token).putString("last_check", time).commit())
     }
     fun token() = TokenVault.open(requireNotNull(prefs.getString("token", null)))
     val peer get() = prefs.getString("ssh_host", null)?.let { host ->
@@ -77,26 +94,26 @@ internal class SyncSettings(context: Context) {
     fun pair(server: SshPeer) {
         check(!enabled)
         val edit = prefs.edit().remove("token").remove("origin")
-        if (peer != server) edit.remove("next")
+        if (peer != server) edit.remove("next").remove("detail")
         check(edit.putString("ssh_host", server.host).putString("ssh_pin", server.fingerprint)
             .putString("status", "Private server verified. Sync is off.").commit())
     }
 
     fun forgetPeer() {
         check(!enabled)
-        check(prefs.edit().remove("ssh_host").remove("ssh_pin").remove("next")
+        check(prefs.edit().remove("ssh_host").remove("ssh_pin").remove("next").remove("detail")
             .putString("status", "Phone unpaired. Sync is off.").commit())
         PhoneKey.forget()
     }
 
-    fun enable(url: String, selected: String, start: LocalDate, newToken: String) {
+    fun enable(url: String, selected: String, start: LocalDate, newToken: String, scope: DetailScope = DetailScope.SUMMARY) {
         check(!enabled)
         val server = peer
         if (server == null) uploadAddress(url)
         else require(url.isEmpty() && newToken.isEmpty()) { "Unpair before changing transports." }
         require(selected.matches(Regex("[A-Za-z0-9_]+(\\.[A-Za-z0-9_]+)+"))) { "Choose a source package from the scan." }
         require(start <= LocalDate.now(zone)) { "The first date must be today or earlier." }
-        val changed = url != origin || selected != source || first != start
+        val changed = url != origin || selected != source || first != start || detail != scope
         val edit = prefs.edit()
         if (server != null) {
             edit.remove("token")
@@ -107,13 +124,13 @@ internal class SyncSettings(context: Context) {
             require(hasToken && url == origin) { "Enter an upload credential for this server." }
         }
         if (changed) edit.remove("next")
-        check(edit.remove("workout_token").putString("origin", url).putString("source", selected).putString("zone", zone.id)
-            .putString("first", start.toString()).putBoolean("enabled", true)
+        check(edit.remove("workout_token").remove("last_check").putString("origin", url).putString("source", selected).putString("zone", zone.id)
+            .putString("first", start.toString()).putBoolean("enabled", true).putString("detail", scope.name)
             .putString("version", UUID.randomUUID().toString()).putString("status", "Sync enabled.").commit())
     }
 
     fun disable() {
-        check(prefs.edit().remove("workout_token").putBoolean("enabled", false).putString("version", UUID.randomUUID().toString())
+        check(prefs.edit().remove("workout_token").remove("last_check").putBoolean("enabled", false).putString("version", UUID.randomUUID().toString())
             .putString("status", "Sync is off.").commit())
     }
 

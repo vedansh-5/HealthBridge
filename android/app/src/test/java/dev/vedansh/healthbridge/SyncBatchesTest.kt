@@ -20,4 +20,9 @@ class SyncBatchesTest {
             syncBatches(start, day(28), changes).toList())
         assertEquals(emptyList<DateSpan>(), syncBatches(start, day(28), emptySet()).toList())
     }
+
+    @Test fun detailedUploadsUseSmallerContinuousBatches() {
+        assertEquals(listOf(DateSpan(start, day(6)), DateSpan(day(7), day(13)), DateSpan(day(14), day(14))),
+            syncBatches(start, day(14), null, 7).toList())
+    }
 }

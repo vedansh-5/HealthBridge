@@ -45,13 +45,16 @@ internal suspend fun HealthConnectClient.workoutChanges(
 }
 
 /** Group adjacent changes so a late workout never triggers a full historical upload. */
-internal fun syncBatches(first: LocalDate, today: LocalDate, changed: Set<LocalDate>?): Sequence<DateSpan> = sequence {
+internal fun syncBatches(
+    first: LocalDate, today: LocalDate, changed: Set<LocalDate>?, maxDays: Int = 21,
+): Sequence<DateSpan> = sequence {
+    require(maxDays in 1..21)
     var start: LocalDate? = null
     var end: LocalDate? = null
     val days = changed?.sorted()?.asSequence() ?: generateSequence(first) { it.plusDays(1) }.takeWhile { it <= today }
     for (date in days) {
         if (date !in first..today) continue
-        if (start != null && end != null && (date != end.plusDays(1) || date > start.plusDays(20))) {
+        if (start != null && end != null && (date != end.plusDays(1) || date >= start.plusDays(maxDays.toLong()))) {
             yield(DateSpan(start, end))
             start = null
         }

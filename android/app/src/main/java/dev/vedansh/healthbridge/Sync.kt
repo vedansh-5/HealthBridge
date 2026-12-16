@@ -117,8 +117,10 @@ internal object Sync {
             }
             val source = prefs.source
             val zone = prefs.zone
+            fun localTime() = ZonedDateTime.now(zone).format(DateTimeFormatter.ofLocalizedDateTime(FormatStyle.SHORT))
             val today = LocalDate.now(zone)
             val first = prefs.first
+            val scope = prefs.detail
             val resume = prefs.next
             val oldToken = prefs.workoutToken
             val permissions = granted.intersect(categories.map { it.permission }.toSet())
@@ -133,7 +135,7 @@ internal object Sync {
             } else null
             if (changes != null && changes.dates.isEmpty()) {
                 synchronized(this@Sync) {
-                    if (current() && oldToken != changes.nextToken) prefs.setWorkoutToken(changes.nextToken)
+                    if (current()) prefs.workoutChecked(changes.nextToken, localTime())
                 }
                 return@withLock
             }
@@ -146,10 +148,11 @@ internal object Sync {
 
             suspend fun transfer(send: suspend (String) -> Unit) {
                 if (rebuild && current()) prefs.resumeFrom(first)
-                for (batch in syncBatches(start, today, changes?.dates)) {
+                val batchSize = if (scope == DetailScope.SUMMARY) 21 else 7
+                for (batch in syncBatches(start, today, changes?.dates, batchSize)) {
                     currentCoroutineContext().ensureActive()
                     if (!current()) return
-                    val days = hc.snapshots(source, zone, batch.first, batch.last, granted)
+                    val days = hc.snapshots(source, zone, batch.first, batch.last, granted, detail = scope)
                     for (day in days) {
                         currentCoroutineContext().ensureActive()
                         if (!current()) return
@@ -180,8 +183,8 @@ internal object Sync {
             synchronized(this@Sync) {
                 if (current()) {
                     // A failed or interrupted transfer must leave the change token available for retry.
-                    if (changes != null) prefs.setWorkoutToken(changes.nextToken)
-                    val local = ZonedDateTime.now(zone).format(DateTimeFormatter.ofLocalizedDateTime(FormatStyle.SHORT))
+                    val local = localTime()
+                    if (changes != null) prefs.workoutChecked(changes.nextToken, local)
                     prefs.status(if (workoutsOnly) "Workout synced · $local" else "Last synced · $local")
                 }
             }

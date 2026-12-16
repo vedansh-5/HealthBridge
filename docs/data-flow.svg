@@ -1,0 +1,57 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="460" viewBox="0 0 1000 460" role="img" aria-labelledby="title desc">
+  <title id="title">How records reach a report or a private MCP client</title>
+  <desc id="desc">Zepp and Hevy write to Health Connect. HealthBridge reads selected categories or imports a shared Hevy workout file. Keep a report on Android or enable sync to a private server with read-only MCP tools.</desc>
+  <defs>
+    <marker id="arrow" markerWidth="8" markerHeight="8" refX="6" refY="4" orient="auto">
+      <path d="M1 1 6 4 1 7" fill="none" stroke="#327969" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+    </marker>
+  </defs>
+  <g font-family="Arial, Helvetica, sans-serif" text-anchor="middle">
+    <rect width="1000" height="460" rx="26" fill="#f6f7ef"/>
+    <rect x="12" y="12" width="610" height="436" rx="20" fill="#def1e8"/>
+    <rect x="634" y="12" width="354" height="436" rx="20" fill="#ffebd7"/>
+    <g font-size="21" font-weight="bold" letter-spacing="2.5">
+      <text x="317" y="53" fill="#18554c">ON YOUR PHONE</text>
+      <text x="811" y="53" fill="#884423">OPTIONAL SYNC</text>
+    </g>
+    <g fill="none" stroke="#327969" stroke-width="3" marker-end="url(#arrow)">
+      <path d="M242 115H304"/>
+      <path d="M440 155V205"/>
+      <path d="M242 250H304" stroke-dasharray="6 7"/>
+      <path d="M440 291V342"/>
+      <path d="M568 250H688"/>
+      <path d="M812 291V342"/>
+    </g>
+    <g fill="#fff" stroke="#beded1" stroke-width="1.5">
+      <rect x="45" y="76" width="197" height="79" rx="17"/>
+      <rect x="45" y="211" width="197" height="80" rx="17" stroke-dasharray="6 4" stroke="#5d9c8b"/>
+      <rect x="312" y="76" width="256" height="79" rx="17"/>
+      <rect x="312" y="350" width="256" height="75" rx="17"/>
+      <rect x="696" y="350" width="232" height="75" rx="17" stroke="#f4c69f"/>
+    </g>
+    <rect x="312" y="211" width="256" height="80" rx="17" fill="#18554c"/>
+    <rect x="696" y="211" width="232" height="80" rx="17" fill="#5b351f"/>
+    <g fill="#163e36" font-size="27" font-weight="bold">
+      <text x="143" y="125">Zepp / Hevy</text>
+      <text x="440" y="125">Health Connect</text>
+      <text x="143" y="246">Hevy CSV</text>
+      <text x="440" y="260" fill="#fff">HealthBridge</text>
+      <text x="812" y="246" fill="#fffaf3">Private server</text>
+      <text x="440" y="396">Local report</text>
+      <text x="812" y="396" fill="#5b351f">MCP client</text>
+    </g>
+    <g font-size="21" fill="#275e51">
+      <text x="143" y="273">Optional import</text>
+      <text x="508" y="188">Read only</text>
+      <text x="627" y="232">Upload</text>
+      <text x="812" y="273" fill="#ffdebe">Encrypted records</text>
+      <text x="886" y="323" fill="#69391e">Read only</text>
+    </g>
+    <g transform="translate(811 125)" stroke="#93502b" stroke-width="4" fill="none">
+      <path d="M0-37Q16-26 36-24V-5Q35 24 0 41Q-35 24-36-5V-24Q-16-26 0-37Z"/>
+      <rect x="-13" y="-3" width="26" height="20" rx="5" fill="#93502b"/>
+      <path d="M-9-3V-10A9 9 0 0 1 9-10V-3"/>
+      <path d="M0 6V10" stroke="#ffebd7"/>
+    </g>
+  </g>
+</svg>

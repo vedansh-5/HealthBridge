@@ -1,0 +1,46 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1120" height="320" viewBox="0 0 1120 320" role="img" aria-labelledby="title desc">
+  <title id="title">HealthBridge</title>
+  <desc id="desc">A heart-shaped sunset above a suspension bridge. Health Connect on Android, with read-only MCP tools.</desc>
+  <defs>
+    <linearGradient id="sky" x2="1" y2=".25">
+      <stop stop-color="#0d302d"/><stop offset=".57" stop-color="#103f39"/><stop offset="1" stop-color="#17675b"/>
+    </linearGradient>
+    <linearGradient id="sun" x2="0" y2="1">
+      <stop stop-color="#ffdb9c"/><stop offset="1" stop-color="#ff905e"/>
+    </linearGradient>
+    <clipPath id="frame"><rect width="1120" height="320" rx="28"/></clipPath>
+  </defs>
+  <g clip-path="url(#frame)">
+    <rect width="1120" height="320" fill="url(#sky)"/>
+    <g fill="none" stroke="#8adcc3" stroke-width="1.5" opacity=".18">
+      <circle cx="855" cy="119" r="83"/><circle cx="855" cy="119" r="112"/>
+      <circle cx="855" cy="119" r="144"/><circle cx="855" cy="119" r="180"/>
+      <circle cx="855" cy="119" r="221"/><circle cx="855" cy="119" r="267"/>
+    </g>
+    <path d="M855 149 814 109C782 76 824 36 855 70 886 36 928 76 896 109Z" fill="url(#sun)"/>
+    <path d="M460 320 648 195Q668 181 690 191L750 216 800 203Q826 195 843 200L936 219 1120 116V320Z" fill="#2f8071"/>
+    <path d="M482 320 654 232 736 244 817 216Q844 207 863 215L912 235 1074 179Q1090 174 1120 180V320Z" fill="#215e53"/>
+    <path fill="#103d39" d="M476 320 618 262 842 250 1120 221V320Z"/>
+    <g stroke="#b6f5d9" fill="none" stroke-linecap="round" stroke-linejoin="round">
+      <path stroke-width="5" d="M563 234Q673 227 727 117Q855 303 983 117 1037 227 1147 234"/>
+      <path stroke-width="3" d="M630 219V234M662 202V234M695 168V234M759 158V234M791 187V234M823 205V234M855 210V234M887 205V234M919 187V234M951 158V234M1015 168V234M1048 202V234M1080 219V234"/>
+      <path stroke-width="10" d="M727 271V111M983 271V111"/>
+      <path stroke-width="8" d="M563 234H1130"/>
+      <path stroke-width="4" d="M709 273H745M965 273H1001"/>
+    </g>
+    <g stroke="#66bdab" stroke-width="3" stroke-linecap="round" opacity=".7">
+      <path d="M581 290H648M673 283H772M698 297H732M937 284H1024M979 300H1000M1045 271H1113"/>
+    </g>
+    <path d="M821 257H890M803 267H850M858 267H907M824 278H884M837 289H869M848 300H862" stroke="#ffc183" stroke-width="4" stroke-linecap="round"/>
+    <g font-family="Arial, Helvetica, sans-serif">
+      <g fill="#b6f5d9">
+        <circle cx="69" cy="78" r="6"/>
+        <text x="90" y="85" font-size="20" font-weight="bold" letter-spacing="3">ANDROID  /  READ-ONLY</text>
+      </g>
+      <text x="58" y="173" font-size="79" font-weight="bold" letter-spacing="-3.5" fill="#fffaf0">HealthBridge</text>
+      <text x="64" y="228" font-size="30" fill="#d4eee5">Health Connect</text>
+      <path d="M294 218H351L342 209M351 218 342 227" stroke="#ffbf82" stroke-width="3.5" stroke-linejoin="round" stroke-linecap="round" fill="none"/>
+      <text x="373" y="228" font-size="30" fill="#d4eee5">MCP</text>
+    </g>
+  </g>
+</svg>

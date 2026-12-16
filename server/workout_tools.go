@@ -23,7 +23,7 @@ func addWorkoutTools(server *mcp.Server, s *Store) {
 			if err != nil {
 				return nil, HeartSeries{}, err
 			}
-			out, err := heartSeries(w.Data, w.ID, w.Source, w.Zone, w.Start, w.End, q.PageInput)
+			out, err := w.heartSeries(q.PageInput)
 			return nil, out, err
 		})
 	mcp.AddTool(server, readTool("get_workout_zones", "Workout heart-rate zones", "Estimate time in BPM bands for one workout ID. Defaults to descriptive 20 BPM bands. Supply cutoffs_bpm for custom thresholds. Gaps over max_gap_seconds and time outside adjacent samples remain unassigned. Avoid inferring personalized limits."),

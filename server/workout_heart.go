@@ -21,15 +21,16 @@ type WorkoutHeartInput struct {
 }
 
 type HeartSeries struct {
-	WorkoutID string            `json:"workout_id,omitempty"`
-	Source    string            `json:"source"`
-	Zone      string            `json:"zone"`
-	Start     time.Time         `json:"start"`
-	End       time.Time         `json:"end_exclusive"`
-	Coverage  map[string]string `json:"coverage_by_day"`
-	Stats     *SampleStats      `json:"heart_rate_bpm,omitempty"`
-	Method    string            `json:"method"`
-	Page      SeriesPage        `json:"readings"`
+	HeartSource string            `json:"heart_rate_source,omitempty"`
+	WorkoutID   string            `json:"workout_id,omitempty"`
+	Source      string            `json:"source"`
+	Zone        string            `json:"zone"`
+	Start       time.Time         `json:"start"`
+	End         time.Time         `json:"end_exclusive"`
+	Coverage    map[string]string `json:"coverage_by_day"`
+	Stats       *SampleStats      `json:"heart_rate_bpm,omitempty"`
+	Method      string            `json:"method"`
+	Page        SeriesPage        `json:"readings"`
 }
 
 func (data measuredWindow) coverage(key string, start, end time.Time) map[string]string {
@@ -64,6 +65,18 @@ func heartSeries(data measuredWindow, id, source, zone string, start, end time.T
 		Coverage: data.coverage(heartKey, start, end), Stats: statsFor(pts), Page: page,
 		Method: "Raw timestamped BPM. Summary covers the full requested interval, using one reading per unambiguous timestamp. Average is the arithmetic sample mean. No interpolation."}, nil
 }
+func (w workoutData) heartSeries(q PageInput) (HeartSeries, error) {
+	out, err := heartSeries(w.heartWindow(), w.ID, w.Source, w.Zone, w.Start, w.End, q)
+	if err != nil {
+		return HeartSeries{}, err
+	}
+	out.HeartSource = w.heartSource()
+	if w.zeppHeart != nil {
+		out.Method += " Zepp samples aligned to the Hevy session by time."
+	}
+	return out, nil
+}
+
 func (s *Store) heartSeries(ctx context.Context, q HeartSeriesInput) (HeartSeries, error) {
 	start, err := time.Parse(time.RFC3339Nano, q.Start)
 	end, err2 := time.Parse(time.RFC3339Nano, q.End)
@@ -91,15 +104,16 @@ type HRBand struct {
 	Seconds float64 `json:"estimated_seconds"`
 }
 type WorkoutZones struct {
-	ID      string   `json:"workout_id"`
-	Method  string   `json:"method"`
-	Custom  bool     `json:"custom_cutoffs"`
-	MaxGap  int      `json:"max_gap_seconds"`
-	Bands   []HRBand `json:"bands"`
-	Elapsed float64  `json:"elapsed_seconds"`
-	Covered float64  `json:"estimated_seconds"`
-	Missing float64  `json:"unassigned_seconds"`
-	Status  string   `json:"status"`
+	HeartSource string   `json:"heart_rate_source,omitempty"`
+	ID          string   `json:"workout_id"`
+	Method      string   `json:"method"`
+	Custom      bool     `json:"custom_cutoffs"`
+	MaxGap      int      `json:"max_gap_seconds"`
+	Bands       []HRBand `json:"bands"`
+	Elapsed     float64  `json:"elapsed_seconds"`
+	Covered     float64  `json:"estimated_seconds"`
+	Missing     float64  `json:"unassigned_seconds"`
+	Status      string   `json:"status"`
 }
 
 func (w workoutData) zones(q ZoneInput) (WorkoutZones, error) {
@@ -125,7 +139,7 @@ func (w workoutData) zones(q ZoneInput) (WorkoutZones, error) {
 		bands = append(bands, HRBand{From: n})
 	}
 	points, _, _ := distinctPoints(w.points(heartKey))
-	out := WorkoutZones{ID: w.ID, Custom: custom, MaxGap: q.MaxGap, Elapsed: w.End.Sub(w.Start).Seconds(), Bands: []HRBand{},
+	out := WorkoutZones{ID: w.ID, HeartSource: w.heartSource(), Custom: custom, MaxGap: q.MaxGap, Elapsed: w.End.Sub(w.Start).Seconds(), Bands: []HRBand{},
 		Method: "Estimated from elapsed session time, including pauses. Each reading counts until the next in-session sample if the gap is within the limit. No duration before the first or beyond the last sample. Default bands are descriptive, not personal training zones."}
 	for i, p := range points {
 		idx, exact := slices.BinarySearch(q.Boundaries, int(*p.Value))
@@ -171,17 +185,18 @@ type RecoveryPoint struct {
 	Drop    *int             `json:"drop_bpm,omitempty"`
 }
 type ExerciseRecovery struct {
-	ID       string           `json:"workout_id"`
-	End      time.Time        `json:"end"`
-	Baseline *RecoveryReading `json:"end_reading,omitempty"`
-	Points   []RecoveryPoint  `json:"recovery"`
-	Method   string           `json:"method"`
+	HeartSource string           `json:"heart_rate_source,omitempty"`
+	ID          string           `json:"workout_id"`
+	End         time.Time        `json:"end"`
+	Baseline    *RecoveryReading `json:"end_reading,omitempty"`
+	Points      []RecoveryPoint  `json:"recovery"`
+	Method      string           `json:"method"`
 }
 
 func (w workoutData) recovery() ExerciseRecovery {
-	out := ExerciseRecovery{ID: w.ID, End: w.End,
+	out := ExerciseRecovery{ID: w.ID, HeartSource: w.heartSource(), End: w.End,
 		Method: "End BPM is the last reading in the final 30 seconds through session end. Drop is end minus the nearest measured BPM within 30 seconds of the target. Offsets show timing error. No interpolation or interpretation."}
-	points, _, _ := distinctPoints(w.Data.Points[heartKey])
+	points, _, _ := distinctPoints(w.heartWindow().Points[heartKey])
 	for _, p := range points {
 		if p.At.After(w.End) {
 			break

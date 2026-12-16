@@ -84,6 +84,8 @@ type WorkoutSummary struct {
 	LapCount       int                    `json:"lap_count"`
 	SegmentCount   int                    `json:"segment_count"`
 	Heart          *SampleStats           `json:"heart_rate_bpm,omitempty"`
+	HeartSource    string                 `json:"heart_rate_source,omitempty"`
+	ZeppOverlaps   []string               `json:"overlapping_zepp_workout_ids,omitempty"`
 	Series         map[string]SampleStats `json:"other_samples"`
 	Totals         map[string]Totals      `json:"aligned_intervals"`
 	Distance       *float64               `json:"distance_m,omitempty"`
@@ -100,8 +102,15 @@ func (w workoutData) summary() WorkoutSummary {
 	out := WorkoutSummary{ID: w.ID, Type: w.Type, Source: w.Source, Zone: w.Zone, Start: w.Start, End: w.End,
 		Seconds: w.End.Sub(w.Start).Seconds(), Overlap: w.Overlapping, LapCount: w.LapCount,
 		SegmentCount: len(w.Segments) + w.OmittedSegments, Checked: w.Data.Checked,
-		Heart: statsFor(w.points(heartKey)), Series: map[string]SampleStats{}, Totals: map[string]Totals{},
+		Heart: statsFor(w.points(heartKey)), HeartSource: w.heartSource(), ZeppOverlaps: w.ZeppOverlaps,
+		Series: map[string]SampleStats{}, Totals: map[string]Totals{},
 		Notes: "Matched by source and timestamp in [start, end), including pauses. Averages use one value per unambiguous sample time. Totals require a matching interval or complete coverage. Lap pace uses recorded lap time. Missing values are unavailable."}
+	if w.zeppHeart != nil {
+		out.Notes += " Heart rate uses Zepp samples within the Hevy time window. All calories and exercises remain from Hevy."
+	}
+	if len(w.ZeppOverlaps) > 0 {
+		out.Notes += " A Zepp session overlaps this workout. Check the times before counting sessions. Never add calories from both trackers."
+	}
 	for _, key := range pointMetrics {
 		if key == heartKey {
 			continue

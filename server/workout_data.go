@@ -12,6 +12,8 @@ import (
 
 const heartKey = "heart_rate_bpm"
 const maxSeriesPage = 250
+const hevySource = "com.hevy"
+const zeppSource = "com.huami.watch.hmwatchmanager"
 
 type WorkoutRef struct {
 	ID string `json:"workout_id" jsonschema:"Copy the workout_id returned by list_workouts."`
@@ -21,9 +23,12 @@ type workoutData struct {
 	ID           string
 	Source, Zone string
 	Session
-	Data        measuredWindow
-	NextStart   *time.Time
-	Overlapping bool
+	Data measuredWindow
+	// An optional time-aligned view. Never copy watch calories, distances or sessions.
+	zeppHeart    *measuredWindow
+	ZeppOverlaps []string
+	NextStart    *time.Time
+	Overlapping  bool
 }
 
 var workoutIDPattern = regexp.MustCompile(`^([0-9]{4}-[0-9]{2}-[0-9]{2})_[a-f0-9]{24}$`)
@@ -94,14 +99,34 @@ func (s *Store) workout(ctx context.Context, id string) (workoutData, error) {
 	if err != nil {
 		return result, err
 	}
+	second := result.Source
+	if result.Source == hevySource {
+		second = zeppSource
+		if len(result.Data.Points[heartKey]) == 0 {
+			watch, err := s.measurements(ctx, zeppSource, result.Zone, result.Start, until)
+			if err != nil {
+				return result, err
+			}
+			if len(betweenPoints(watch.Points[heartKey], result.Start, result.End)) > 0 {
+				result.zeppHeart = &watch
+			}
+		}
+	}
 	loc := result.Start.Location()
-	err = s.visit(ctx, "WHERE source=? AND zone=? AND day BETWEEN ? AND ?", []any{result.Source, result.Zone,
+	err = s.visit(ctx, "WHERE source IN (?,?) AND zone=? AND day BETWEEN ? AND ?", []any{result.Source, second, result.Zone,
 		result.Start.AddDate(0, 0, -1).Format(time.DateOnly), until.In(loc).Format(time.DateOnly)}, func(day Snapshot) error {
 		for _, v := range identifyWorkouts(day, loc) {
 			if v.ID == id || !v.End.After(result.Start) || !v.Start.Before(until) {
 				continue
 			}
-			if v.Start.Before(result.End) {
+			if day.Source != result.Source {
+				if v.Start.Before(result.End) {
+					result.ZeppOverlaps = append(result.ZeppOverlaps, v.ID)
+				}
+				if result.zeppHeart == nil {
+					continue
+				}
+			} else if v.Start.Before(result.End) {
 				result.Overlapping = true
 			}
 			if v.End.After(result.End) && (result.NextStart == nil || v.Start.Before(*result.NextStart)) {
@@ -121,7 +146,27 @@ func betweenPoints(points []Point, start, end time.Time) []Point {
 }
 
 func (w workoutData) points(key string) []Point {
+	if key == heartKey && w.zeppHeart != nil {
+		return betweenPoints(w.zeppHeart.Points[key], w.Start, w.End)
+	}
 	return betweenPoints(w.Data.Points[key], w.Start, w.End)
+}
+
+func (w workoutData) heartWindow() measuredWindow {
+	if w.zeppHeart != nil {
+		return *w.zeppHeart
+	}
+	return w.Data
+}
+
+func (w workoutData) heartSource() string {
+	if w.zeppHeart != nil {
+		return zeppSource
+	}
+	if len(w.Data.Points[heartKey]) > 0 {
+		return w.Source
+	}
+	return ""
 }
 
 func (w workoutData) intervals(key string) []Interval {

@@ -12,6 +12,7 @@ import (
 
 type Source struct {
 	Source   string    `json:"source"`
+	Label    string    `json:"label,omitempty"`
 	Zone     string    `json:"zone"`
 	FirstDay string    `json:"first_day"`
 	LastDay  string    `json:"last_day"`
@@ -36,6 +37,12 @@ func (s *Store) inventory(ctx context.Context) (Inventory, error) {
 			out.Sources = append(out.Sources, Source{Source: d.Source, Zone: d.Zone, FirstDay: d.Day, Observed: []string{}, Checked: []string{}})
 		}
 		source := &out.Sources[i]
+		switch d.Source {
+		case hevySource:
+			source.Label = "Hevy"
+		case zeppSource:
+			source.Label = "Zepp"
+		}
 		source.LastDay = d.Day
 		if d.CapturedAt.After(source.LastSync) {
 			source.LastSync = d.CapturedAt

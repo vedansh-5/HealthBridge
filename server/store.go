@@ -47,6 +47,7 @@ type Session struct {
 	Start           time.Time        `json:"start"`
 	End             time.Time        `json:"end"`
 	Type            string           `json:"type"`
+	RPE             *float64         `json:"rpe,omitempty"`
 	StagesMS        map[string]int64 `json:"stages_ms,omitempty"`
 	Segments        []ExercisePart   `json:"segments,omitempty"`
 	LapCount        int              `json:"lap_count,omitempty"`
@@ -58,6 +59,9 @@ type ExercisePart struct {
 	Type        string     `json:"type"`
 	DurationMS  int64      `json:"duration_ms"`
 	Repetitions int        `json:"repetitions,omitempty"`
+	SetIndex    *int       `json:"set_index,omitempty"`
+	Weight      *float64   `json:"weight_kg,omitempty"`
+	RPE         *float64   `json:"rpe,omitempty"`
 	Start       *time.Time `json:"start,omitempty"`
 	End         *time.Time `json:"end,omitempty"`
 }
@@ -138,6 +142,9 @@ func (r Reading) valid(key string, loc *time.Location, day string) bool {
 			return false
 		}
 		for _, v := range r.Sessions {
+			if v.RPE != nil && (key != "workouts" || !within(v.RPE, 0, 10)) {
+				return false
+			}
 			if !v.End.After(v.Start) || v.Start.In(loc).Format(time.DateOnly) != day || !sessionType.MatchString(v.Type) {
 				return false
 			}
@@ -157,6 +164,9 @@ func (r Reading) valid(key string, loc *time.Location, day string) bool {
 				previous = lap.End
 			}
 			for _, segment := range v.Segments {
+				if !within(segment.Weight, 0, 100000) || !within(segment.RPE, 0, 10) || !within(segment.SetIndex, 0, 100000) {
+					return false
+				}
 				if !sessionType.MatchString(segment.Type) || segment.DurationMS < 0 || segment.DurationMS > v.End.Sub(v.Start).Milliseconds() || segment.Repetitions < 0 || segment.Repetitions > 100000 {
 					return false
 				}

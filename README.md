@@ -77,6 +77,7 @@ Try these questions after connecting a client to the [server tools](server/READM
 - Which metrics were recorded in the past month?
 - How did my recorded sleep, resting pulse and HRV change between the past two full weeks?
 - Which gym sessions have individual exercises and repetitions?
+- How did my bench press sets, reps and weights change across my last four Hevy sessions?
 - Which parts of my last workout have heart-rate readings, and how much time did I spend in each band?
 - What was recorded yesterday, and which readings were missing?
 
@@ -86,9 +87,20 @@ This uses Health Connect on Android. You can use Hevy Free without a separate AP
 
 1. In Hevy, open **Profile → Settings → Integrations → Health Connect**. Allow Hevy to write exercise sessions and, if wanted, total calories. When saving a workout, check [**Sync with → Health Connect**](https://help.hevyapp.com/hc/en-us/articles/34204824335255-How-to-Connect-Hevy-to-Google-Fit-Using-Health-Connect).
 2. In **HealthBridge → Settings → Optional server sync**, enable your primary Zepp sync. Turn on **Hevy workouts** to check all accessible Hevy sessions immediately. Use **Sync now** to check again, or let the six-hour sync run. **After workouts** also checks for changes roughly every 15 minutes when Android allows.
-3. Call `list_metrics` and look for `workouts` under Hevy’s `observed` keys. A key under `checked` alone means the phone checked that category and found no records. Older workouts, exercises and repetitions are available only if Hevy wrote them to Health Connect.
+3. Call `list_metrics` and look for `workouts` under Hevy’s `observed` keys. A key under `checked` alone means the phone checked that category and found no records. Automatic sync can read only what Hevy wrote to Health Connect.
 
 Use `list_workouts` with the Hevy source and pass a returned ID to `get_workout_details`. For a gym session logged only in Hevy, **All heart rate and workout samples** on the Zepp side gives the server access to any matching watch readings. Check `heart_rate_source` for their origin. If both apps recorded the same session, count it once and use one calorie estimate.
+
+#### Bring in older workouts and lifting sets
+
+With server sync and Hevy enabled, you can import history missing from Health Connect. Use a server running version 0.8.0 or later.
+
+1. In Hevy open **Profile → Settings → Export & Import Data → Export Data → [Export Workouts](https://help.hevyapp.com/hc/en-us/articles/43708290987415-Exporting-Your-Data-from-Hevy)**.
+2. Share the workout CSV directly with **HealthBridge**. For a saved CSV, open **Settings → Optional server sync → Import Hevy history**.
+3. Check the dates, time zone and counts. Tap **Import workouts**. The app reads the file on the phone and sends structured records to your configured server. Workout titles, descriptions and notes stay out. Exercise names, including custom names, are shared.
+4. Check `workout_count` and `imported_set_count` in Hevy’s `list_metrics` entry. Use a `recent_workouts` ID with `get_workout_details` to see ordered sets, load, repetitions and any recorded effort, distance or duration.
+
+Importing the same file again is safe. A new export can fill in sets that automatic sync misses. The app never writes an imported workout back to Health Connect. If you saved the CSV yourself, the original remains where you saved it.
 
 ## Privacy
 

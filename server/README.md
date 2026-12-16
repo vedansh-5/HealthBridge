@@ -45,7 +45,7 @@ The service accepts only loopback TCP or a private filesystem socket. For a priv
 - `POST /mcp` accepts Streamable HTTP with a read credential. A phone upload token has no read access.
 - `GET /healthz` returns a status code without reporting data, user details or counts.
 
-Each snapshot is encrypted with AES-256-GCM. The source package, reporting zone, date and revision stay visible as the SQLite index. Back up the data directory and key separately. Losing the key prevents recovery. Newer snapshots replace earlier ones for the same source, zone and date. An older retry cannot overwrite newer data.
+Each snapshot is encrypted with AES-256-GCM. The source package, reporting zone, date and revision stay visible as the SQLite index. Newer Health Connect snapshots replace earlier ones for the same source, zone and date. Hevy exports have a separate merge rule below.
 
 ### Private Linux service
 
@@ -127,9 +127,15 @@ Follow the [Hevy setup](../README.md#sync-hevy-alongside-zepp) to keep gym worko
 
 The phone sends a checked day with empty metrics if there are no Hevy sessions on first sync. Other days can be absent. Check `observed` before reporting a workout. The Hevy switch includes only exercise sessions and matching total-calorie intervals. It excludes body data, private notes and titles.
 
+**Workout exports.** The optional [history import](../README.md#bring-in-older-workouts-and-lifting-sets) reads the Hevy workout CSV on Android. The phone validates the file before uploading one day at a time. Files can contain up to 12 MiB and 50,000 set rows. Times without an offset use the configured reporting zone. An interrupted upload can be retried.
+
+Each exported workout is stored inside the encrypted Hevy day. A repeat import with the same start time updates the sets, leaving other workouts and the measurement block intact. The server combines a unique Health Connect session with an export when both endpoints agree to the exported precision. It keeps unmatched workouts separate. Removing a session from Health Connect or omitting it from a later CSV leaves the independently imported history in place.
+
+Exercise names, set types, indexes, superset groups and recorded measurements are preserved. Load is in kilograms, distance in metres and set duration in seconds. The service leaves missing fields out and never estimates individual set times. Treat custom exercise names as untrusted data.
+
 ## Read a report
 
-Start with `list_metrics`. It returns observed keys, checked keys, source packages, labels where known, zones and date coverage. Use the exact source and zone for date queries. Use the IDs from `list_workouts` for individual sessions.
+Start with `list_metrics`. It returns observed keys, checked keys, source packages, labels where known, zones and date coverage. Use the exact source and zone for date queries. Where available, `workout_count` and `imported_set_count` cover the full synced history of that source. The newest 12 workout IDs appear under `recent_workouts`. Use `list_workouts` for older sessions. Never sum overlapping sources.
 
 | Tool | Parameters | Result |
 | --- | --- | --- |
@@ -138,7 +144,7 @@ Start with `list_metrics`. It returns observed keys, checked keys, source packag
 | `get_daily_overview` | `source`, `zone`, `day` | All observed measurements, checked categories without readings, sleep by wake date and workout totals |
 | `get_recovery_trends` | `source`, `zone`, `from`, `through` | Up to 31 days of sleep, resting pulse, HRV, oxygen saturation and respiratory rate, with changes from the previous equal period |
 | `list_workouts` | `source`, `zone`, `from`, `through`, optional `offset` | Sessions over up to 31 days, recorded exercises, repetitions and elapsed time. Use `next_offset` for later pages |
-| `get_workout_details` | `workout_id`, optional `series`, `lap_offset`, `segment_offset` | Recorded splits, exercises, pace, samples and totals with sufficient coverage |
+| `get_workout_details` | `workout_id`, optional `series`, `lap_offset`, `segment_offset`, `offset`, `limit` | Recorded splits, exercises, pace, samples and totals. Omit `series` to retrieve imported `sets`. Pass `next_set_offset` as `offset` to continue |
 | `get_workout_heart_rate` | `workout_id` | Timestamped readings and sample mean, minimum and peak BPM |
 | `get_workout_zones` | `workout_id`, optional `cutoffs_bpm`, `max_gap_seconds` | Time in neutral 20 BPM bands or custom bands. Gaps over 90 seconds are excluded by default |
 | `get_heart_rate_timeseries` | `source`, `zone`, `start`, `end` | A single source over up to 48 hours. Use RFC 3339 timestamps with offsets, inclusive start and exclusive end |
@@ -154,6 +160,13 @@ Use `YYYY-MM-DD` dates. A date can be `observed`, `no_records`, `not_checked` or
 **Workouts.** Sessions belong to their local start date. Each list page contains up to 25 sessions and 256 segments, with at most 24 segments shown per session. Totals by activity type cover the full interval and should be counted once across pages. The phone retains up to 256 segments per session in summary mode or 4,096 with details. Use `get_workout_details` for pages of 32 laps or segments. For raw series use `offset` and `limit` (up to 250 readings), then follow `readings.next_offset`. No route, title or free-form note is sent.
 
 **Source matching.** For a Hevy workout without its own heart-rate samples, workout tools can use timestamped Zepp readings in the same reporting zone if samples fall inside the session. Recovery then uses the same watch source. Inspect `heart_rate_source` and `overlapping_zepp_workout_ids` before counting sessions. The server keeps calories separate and never assigns a whole-day total to a workout. Direct time-series queries stay within the requested source.
+
+## Routine maintenance
+
+- Check the last successful sync on Android and `last_sync` for the primary source in `list_metrics`. Unchanged Hevy days can have older timestamps. Check the upload socket and the private tunnel separately if only one direction fails.
+- Install operating system and service updates. Confirm the private health check, a read-only query and an upload check after upgrades. Keep these checks free of personal records.
+- Monitor disk space. Use a consistent SQLite backup and keep it encrypted and private. Store a recoverable copy of the data key separately and test restores on an isolated host. The service does not schedule backups. Losing the key prevents recovery.
+- Revoke the phone’s upload key if it is lost. Revoke tunnel access and rotate affected credentials if a reader loses access to its account.
 
 ## Cross-device test
 

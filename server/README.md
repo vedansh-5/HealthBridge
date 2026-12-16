@@ -1,6 +1,6 @@
 # HealthBridge server
 
-This optional single-owner service stores daily snapshots and answers read-only MCP calls. A phone pushes new summaries. The server never needs a connection to the watch, the phone or a development computer to answer a query about synced dates.
+This optional single-owner service stores daily snapshots and answers read-only MCP calls. The phone uploads summaries and any enabled workout or heart-rate samples. Once synced, these records remain available while the phone and development computer are offline.
 
 ## Run locally
 
@@ -113,13 +113,23 @@ The introspection response must identify the owner, bind the token to the resour
 
 ## Connect a phone
 
-Choose **HealthBridge → Settings → Optional server sync**. Check the source and first date, enter the HTTPS origin without a path and provide the upload credential. Verify the local summary fields first. Enable sync and use **Sync now** for the first import.
+Choose **HealthBridge → Settings → Optional server sync**. Check the primary source, first date and level of detail. Use **Pair a private server** for the upload-only SSH login above. For HTTPS, enter the origin without a path and provide the upload credential. Review the local summary fields, enable sync and use **Sync now** for the first import.
 
-With background read access, WorkManager schedules sync approximately every six hours while connected and the battery is sufficient. Each run revisits the latest three days. Use **Refresh from first date** for older corrections. Earlier dates can require history permission. Turning sync off does not remove existing server records.
+- **Daily summaries** includes readings and sessions.
+- **Workout samples and recovery** adds recorded laps, timed segments, measurements inside sessions and heart rate through the recovery window.
+- **All heart rate and workout samples** also includes available heart-rate samples outside workouts.
+
+With background read access, WorkManager schedules sync approximately every six hours while connected and the battery is sufficient. Each run revisits the latest three days of the primary source. Use **Refresh from first date** for older corrections. **After workouts** checks for changes about every 15 minutes. Android can delay either schedule. Turning sync off leaves existing server records in place.
+
+### Hevy as a second source
+
+Follow the [Hevy setup](../README.md#sync-hevy-alongside-zepp) to keep gym workouts separate from the primary source. **Hevy workouts** checks available history independently of the primary start date. Without history permission it checks the latest 30 calendar days. The phone keeps a separate encrypted change token and a digest of each exported day. Routine checks skip unchanged days. A corrected or removed session updates its day on the next successful sync.
+
+The phone sends a checked day with empty metrics if there are no Hevy sessions on first sync. Other days can be absent. Check `observed` before reporting a workout. The Hevy switch includes only exercise sessions and matching total-calorie intervals. It excludes body data, private notes and titles.
 
 ## Read a report
 
-Start with `list_metrics`. It returns observed keys, checked keys, source packages, zones and date coverage. Use the exact source and time zone when calling the other tools.
+Start with `list_metrics`. It returns observed keys, checked keys, source packages, labels where known, zones and date coverage. Use the exact source and zone for date queries. Use the IDs from `list_workouts` for individual sessions.
 
 | Tool | Parameters | Result |
 | --- | --- | --- |
@@ -128,6 +138,12 @@ Start with `list_metrics`. It returns observed keys, checked keys, source packag
 | `get_daily_overview` | `source`, `zone`, `day` | All observed measurements, checked categories without readings, sleep by wake date and workout totals |
 | `get_recovery_trends` | `source`, `zone`, `from`, `through` | Up to 31 days of sleep, resting pulse, HRV, oxygen saturation and respiratory rate, with changes from the previous equal period |
 | `list_workouts` | `source`, `zone`, `from`, `through`, optional `offset` | Sessions over up to 31 days, recorded exercises, repetitions and elapsed time. Use `next_offset` for later pages |
+| `get_workout_details` | `workout_id`, optional `series`, `lap_offset`, `segment_offset` | Recorded splits, exercises, pace, samples and totals with sufficient coverage |
+| `get_workout_heart_rate` | `workout_id` | Timestamped readings and sample mean, minimum and peak BPM |
+| `get_workout_zones` | `workout_id`, optional `cutoffs_bpm`, `max_gap_seconds` | Time in neutral 20 BPM bands or custom bands. Gaps over 90 seconds are excluded by default |
+| `get_heart_rate_timeseries` | `source`, `zone`, `start`, `end` | A single source over up to 48 hours. Use RFC 3339 timestamps with offsets, inclusive start and exclusive end |
+| `get_workout_recovery` | `workout_id` | Change from the final reading within 30 seconds of session end to readings near 1, 2 and 5 minutes later. Each target allows 30 seconds either way |
+| `compare_workouts` | `workout_id_a`, `workout_id_b` | Both summaries and `b_minus_a` differences for comparable measurements |
 
 Use `YYYY-MM-DD` dates. A date can be `observed`, `no_records`, `not_checked` or `not_synced`. Only an observed zero means zero.
 
@@ -135,7 +151,9 @@ Use `YYYY-MM-DD` dates. A date can be `observed`, `no_records`, `not_checked` or
 
 **Trends.** Recovery summaries give equal weight to complete observed days for each metric. The response includes counts and the difference between the current and preceding means. Partial days remain visible in daily rows. Stage trends exclude nights with gaps or unknown stages. A missing comparison means one or both periods lack eligible readings. No proprietary sleep or recovery score is inferred.
 
-**Workouts.** Sessions belong to their local start date. Each page contains up to 25 sessions and 256 segments. Totals by activity type cover the full interval and should be counted once across pages. The phone retains up to 256 segments per session and reports how many it omitted. No route, title or free-form note is sent.
+**Workouts.** Sessions belong to their local start date. Each list page contains up to 25 sessions and 256 segments, with at most 24 segments shown per session. Totals by activity type cover the full interval and should be counted once across pages. The phone retains up to 256 segments per session in summary mode or 4,096 with details. Use `get_workout_details` for pages of 32 laps or segments. For raw series use `offset` and `limit` (up to 250 readings), then follow `readings.next_offset`. No route, title or free-form note is sent.
+
+**Source matching.** For a Hevy workout without its own heart-rate samples, workout tools can use timestamped Zepp readings in the same reporting zone if samples fall inside the session. Recovery then uses the same watch source. Inspect `heart_rate_source` and `overlapping_zepp_workout_ids` before counting sessions. The server keeps calories separate and never assigns a whole-day total to a workout. Direct time-series queries stay within the requested source.
 
 ## Cross-device test
 
@@ -145,4 +163,4 @@ With the Android debug app and test package installed on one USB device, run thi
 HB_TEST_ADB="$ANDROID_HOME/platform-tools/adb" go test -race -count=1 -run TestAndroidRoundTrip .
 ```
 
-The fixture uses an in-memory Health Connect double, an isolated SQLite store, temporary tokens and two ephemeral USB mappings. It sends a fictional record through the actual phone uploader and verifies the result against both MCP servers. No real permissions, phone sync settings or health records are used.
+The fixture uses an in-memory Health Connect double, an isolated SQLite store, temporary tokens and two ephemeral USB mappings. It sends fictional Zepp and Hevy records through the phone uploader and verifies both MCP servers, including heart-rate attribution, repetitions and calorie isolation. No real permissions, phone sync settings or health records are used.

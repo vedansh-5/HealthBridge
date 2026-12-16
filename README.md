@@ -10,6 +10,7 @@
   <a href="#first-report">First report</a> ·
   <a href="#what-you-can-read">Measurements</a> ·
   <a href="#mcp-access">MCP tools</a> ·
+  <a href="#sync-hevy-alongside-zepp">Hevy</a> ·
   <a href="#development">Build</a> ·
   <a href="server/README.md">Server setup</a>
 </p>
@@ -20,7 +21,7 @@
   <img src="docs/sample-report.webp" width="275" alt="Reviewing a fictional activity report in light mode">
 </p>
 
-HealthBridge reads one data source at a time. If a phone and a watch both record a walk, you can pick the source to count. The app builds reports on the phone and works with the computer switched off. There is no account requirement for local use.
+HealthBridge builds each local report from one source so you can choose which device to count when both record a walk. With a private server you can also sync Hevy workouts alongside your watch data. Both modes work with your computer switched off. Local reports need no account.
 
 ## First report
 
@@ -62,7 +63,7 @@ Both modes use the [Model Context Protocol](https://modelcontextprotocol.io/) ov
 
 | | Phone session | Optional Go server |
 | --- | --- | --- |
-| Scope | One reviewed report | Synced daily summaries |
+| Scope | One reviewed report | Daily summaries, optional workout measurements and heart-rate samples |
 | Start | **Review report → ⋮ → Local MCP access** | [Configure the service](server/README.md), then enable sync on Android |
 | Client | Same-device HTTP client with bearer support | A private stdio client or HTTPS with a read token or OAuth |
 | Tools | `list_metrics`, `read_daily_metric`, `get_report` | Discovery, daily readings, comparisons, daily overview, recovery trends and workouts |
@@ -76,13 +77,25 @@ Try these questions after connecting a client to the [server tools](server/READM
 - Which metrics were recorded in the past month?
 - How did my recorded sleep, resting pulse and HRV change between the past two full weeks?
 - Which gym sessions have individual exercises and repetitions?
+- Which parts of my last workout have heart-rate readings, and how much time did I spend in each band?
 - What was recorded yesterday, and which readings were missing?
+
+### Sync Hevy alongside Zepp
+
+This uses Health Connect on Android. You can use Hevy Free without a separate API key.
+
+1. In Hevy, open **Profile → Settings → Integrations → Health Connect**. Allow Hevy to write exercise sessions and, if wanted, total calories. When saving a workout, check [**Sync with → Health Connect**](https://help.hevyapp.com/hc/en-us/articles/34204824335255-How-to-Connect-Hevy-to-Google-Fit-Using-Health-Connect).
+2. In **HealthBridge → Settings → Optional server sync**, enable your primary Zepp sync. Turn on **Hevy workouts** to check all accessible Hevy sessions immediately. Use **Sync now** to check again, or let the six-hour sync run. **After workouts** also checks for changes roughly every 15 minutes when Android allows.
+3. Call `list_metrics` and look for `workouts` under Hevy’s `observed` keys. A key under `checked` alone means the phone checked that category and found no records. Older workouts, exercises and repetitions are available only if Hevy wrote them to Health Connect.
+
+Use `list_workouts` with the Hevy source and pass a returned ID to `get_workout_details`. For a gym session logged only in Hevy, **All heart rate and workout samples** on the Zepp side gives the server access to any matching watch readings. Check `heart_rate_source` for their origin. If both apps recorded the same session, count it once and use one calorie estimate.
 
 ## Privacy
 
 - Health Connect access is read-only. The app never connects to a watch or changes Bluetooth pairing.
 - Reports stay in memory until you choose to share or link a file. Clipboard copies carry Android’s sensitive-content flag. The receiving app can retain shared text.
-- Server sync starts off. If enabled, it uploads daily summaries, session times and available workout segments for the selected source. GPS routes, session titles and notes stay out. The upload credential is protected by Android Keystore.
+- Server sync starts off. Choose daily summaries with sessions, add timestamped workout and recovery readings, or also include heart rate outside workouts. GPS routes, session titles and notes stay out. Android Keystore protects the upload credential.
+- The separate Hevy switch includes available sessions, exercises, repetitions, laps and calorie intervals within those sessions. It skips body measurements. You can turn it off while keeping Zepp sync active.
 - Turning sync off stops further transfers. Copies already sent remain at their destination. Revoke Health Connect access in Android settings at any time.
 - Keep exported reports, screenshots of real data, keys and local configuration out of version control.
 

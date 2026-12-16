@@ -253,7 +253,7 @@ class PrivacyActivity : Activity() {
             label("Linked report", 20f)
             label("Linking a file writes selected measurements to that location as plain text. A cloud provider can retain and sync it. You can turn off updates and unlink the file separately from server sync.")
             label("Optional server sync", 20f)
-            label("Turning on sync sends daily totals, sample summaries, and sleep and workout times to your configured server. It can keep those copies after you turn sync off. Each connected client with read access can retrieve them.")
+            label("Your server receives daily totals, sample summaries and session times. Workout detail adds timed readings, lap distances, segments and recovery. All heart rate includes readings outside workouts. Sync never sends routes, titles or notes. Turning sync off stops future uploads. Existing copies can still be read by connected clients.")
             action("Done") { finish() }
         }
     }

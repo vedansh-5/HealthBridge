@@ -54,6 +54,8 @@ open class MainActivity : ComponentActivity() {
     private lateinit var question: EditText
     private lateinit var status: TextView
     private lateinit var preview: Button
+    private lateinit var syncNow: Button
+    private var manualSync: Job? = null
     private lateinit var compare: MaterialSwitch
     private lateinit var comparison: TextView
     private lateinit var periods: MaterialButtonToggleGroup
@@ -94,6 +96,7 @@ open class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         if (::source.isInitialized && !previewBack.isEnabled) source.text = sourceLabel(reportSource)
+        if (::syncNow.isInitialized) syncNow.visibility = if (SyncSettings(this).enabled) View.VISIBLE else View.GONE
     }
 
     override fun onStop() {
@@ -180,6 +183,29 @@ open class MainActivity : ComponentActivity() {
         status = view.hint("Review the text before sharing.").apply {
             gravity = Gravity.CENTER
             accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
+        }
+        syncNow = view.action("Sync now", icon = R.drawable.ic_sync) { syncRecent() }.apply {
+            visibility = if (SyncSettings(context).enabled) View.VISIBLE else View.GONE
+            isEnabled = manualSync?.isActive != true
+        }
+    }
+
+    private fun syncRecent() {
+        val settings = SyncSettings(this)
+        if (!settings.enabled || manualSync?.isActive == true) return
+        syncNow.isEnabled = false
+        status.text = "Syncing ${sourceLabel(settings.source)}…"
+        manualSync = lifecycleScope.launch {
+            try {
+                Sync.run(this@MainActivity, background = false)
+                if (!previewBack.isEnabled) status.text = settings.status
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                if (!previewBack.isEnabled) status.text = Sync.message(e)
+            } finally {
+                syncNow.isEnabled = true
+            }
         }
     }
 

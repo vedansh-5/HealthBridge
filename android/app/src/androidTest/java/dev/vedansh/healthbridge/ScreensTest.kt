@@ -46,6 +46,44 @@ class ScreensTest {
         }
     }
 
+    @Test fun syncScreenShowsOnlyTheCurrentConnectionAndAvailableActions() {
+        val prefs = SyncSettings(ctx)
+        runner.runOnMainSync {
+            val component = ComponentName(ctx, SyncActivity::class.java)
+            val info = ctx.packageManager.getActivityInfo(component, 0)
+            val activity = runner.newActivity(SyncActivity::class.java, ctx, Binder(),
+                ctx.applicationContext as Application, Intent().setComponent(component), info,
+                "HealthBridge", null, null, null)
+            activity.setTheme(info.themeResource)
+            try {
+                runner.callActivityOnCreate(activity, null)
+                runner.callActivityOnStart(activity)
+                check(activity.window.attributes.flags and WindowManager.LayoutParams.FLAG_SECURE != 0)
+                val view = activity.findViewById<ViewGroup>(android.R.id.content)
+                val labels = textViews(view)
+                fun has(label: String) = labels.any { it.text.toString() == label }
+                check(has("Sync now") == prefs.enabled)
+                check(has("After workouts") == prefs.enabled)
+                check(has("Enable sync") != prefs.enabled)
+                check(has("Verify connection") == (prefs.peer != null))
+                check(has("Pair a private server") == (!prefs.enabled && prefs.peer == null))
+                if (prefs.peer != null) check(labels.none { it is android.widget.EditText })
+                for (width in listOf(320, 411, 680)) {
+                    val w = ctx.dp(width)
+                    val h = ctx.dp(640)
+                    view.measure(View.MeasureSpec.makeMeasureSpec(w, View.MeasureSpec.EXACTLY),
+                        View.MeasureSpec.makeMeasureSpec(h, View.MeasureSpec.EXACTLY))
+                    view.layout(0, 0, w, h)
+                    check(labels.filter { it is android.widget.Button && it.visibility == View.VISIBLE }
+                        .all { it.measuredWidth <= w && it.measuredHeight >= ctx.dp(48) })
+                }
+            } finally {
+                runner.callActivityOnStop(activity)
+                runner.callActivityOnDestroy(activity)
+            }
+        }
+    }
+
     private fun render(width: Int, height: Int, scale: Float, dark: Boolean, name: String, export: Boolean) {
         val config = Configuration(ctx.resources.configuration).apply {
             uiMode = (uiMode and Configuration.UI_MODE_NIGHT_MASK.inv()) or

@@ -6,6 +6,7 @@ import androidx.health.connect.client.permission.HealthPermission
 import androidx.health.connect.client.records.ExerciseSessionRecord
 import androidx.work.*
 import java.io.IOException
+import java.time.Instant
 import java.time.ZonedDateTime
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
@@ -120,6 +121,27 @@ internal object Sync {
         }
     }
 
+    suspend fun importHevy(context: Context, version: String, history: HevyHistory) = withContext(Dispatchers.IO) {
+        lock.withLock {
+            val prefs = SyncSettings(context)
+            fun current() = prefs.isCurrent(version) && prefs.canImportHevy && history.zone == prefs.zone
+            check(current())
+            val snapshots = history.snapshots(Instant.now())
+            withUpload(prefs, ::current) { send ->
+                for (snapshot in snapshots) {
+                    currentCoroutineContext().ensureActive()
+                    check(current())
+                    send(snapshot.toString())
+                }
+            }
+            synchronized(this@Sync) {
+                check(current())
+                // An import must never advance the primary or Health Connect change cursors.
+                prefs.importedHevy()
+            }
+        }
+    }
+
     suspend fun run(
         context: Context, background: Boolean, rebuild: Boolean = false, workoutsOnly: Boolean = false,
         hevyOnly: Boolean = false,
@@ -218,7 +240,7 @@ internal object Sync {
                     // On an interrupted transfer the old change cursors remain usable for retry.
                     if (hevy != null) {
                         val hasDays = hevy.checkpoint.getJSONObject("days").length() > 0
-                        val status = if (hasDays) "Hevy checked · $local" else "Waiting for a Hevy workout in Health Connect"
+                        val status = if (hasDays) "Hevy checked · $local" else "No Hevy sessions in Health Connect yet"
                         prefs.hevyChecked(hevy.checkpoint, status)
                     }
                     if (changes != null) prefs.workoutChecked(changes.nextToken, local)

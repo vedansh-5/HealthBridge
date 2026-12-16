@@ -128,6 +128,13 @@ class SyncActivity : ComponentActivity() {
                 }
                 hint("Hevy sends saved workouts to Health Connect. This switch syncs them separately to the same server. It skips notes, titles and body measurements.")
             }
+            if (prefs.canImportHevy) view.panel().apply {
+                label("Hevy history", 18f)
+                hint(prefs.lastHevyImport ?: "Add workouts saved before Health Connect was connected.")
+                controls += action("Import Hevy history", icon = R.drawable.ic_calendar) {
+                    startActivity(Intent(this@SyncActivity, HevyImportActivity::class.java))
+                }
+            }
         }
         view.space(12)
         view.label("Data to send", 20f)

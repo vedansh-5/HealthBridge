@@ -13,9 +13,10 @@ import (
 // A bounded index avoids scanning months of empty dates to find sparse workouts.
 // Exercise names, times and readings are returned only by the workout tools.
 type WorkoutIndexEntry struct {
-	Day      string `json:"day"`
-	ID       string `json:"workout_id"`
-	SetCount int    `json:"set_count,omitempty"`
+	Day        string `json:"day"`
+	ID         string `json:"workout_id"`
+	SetCount   int    `json:"set_count,omitempty"`
+	HevyStatus string `json:"hevy_detail,omitempty"`
 }
 
 type Source struct {
@@ -65,7 +66,11 @@ func (s *Store) inventory(ctx context.Context) (Inventory, error) {
 			for _, w := range identifyWorkouts(d, loc) {
 				source.WorkoutCount++
 				source.ImportedSets += w.SetCount
-				source.Recent = append(source.Recent, WorkoutIndexEntry{Day: d.Day, ID: w.ID, SetCount: w.SetCount})
+				entry := WorkoutIndexEntry{Day: d.Day, ID: w.ID, SetCount: w.SetCount}
+				if w.Hevy != nil {
+					entry.HevyStatus = w.Hevy.Status
+				}
+				source.Recent = append(source.Recent, entry)
 				if len(source.Recent) > 12 {
 					source.Recent = source.Recent[1:]
 				}
@@ -257,7 +262,7 @@ func readTool(name, title, description string) *mcp.Tool {
 	}}
 }
 
-const serverVersion = "0.8.0"
+const serverVersion = "0.9.0"
 
 func newMCP(s *Store) *mcp.Server {
 	server := mcp.NewServer(&mcp.Implementation{Name: "healthbridge", Version: serverVersion}, nil)

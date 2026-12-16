@@ -127,6 +127,23 @@ Follow the [Hevy setup](../README.md#sync-hevy-alongside-zepp) to keep gym worko
 
 The phone sends a checked day with empty metrics if there are no Hevy sessions on first sync. Other days can be absent. Check `observed` before reporting a workout. The Hevy switch includes only exercise sessions and matching total-calorie intervals. It excludes body data, private notes and titles.
 
+With **After workouts** and **All heart rate and workout samples** enabled, a recent Hevy session also triggers one follow-up check of its Zepp dates. The phone waits until at least 15 minutes after the session ends and uses an existing scheduled run. This gives the watch time to publish recovery readings, including those on the next day. Unchanged Hevy days stay on the phone.
+
+**Lifting details.** On devices with Android SDK extension 19 or later for Android 14, HealthBridge checks the same Hevy record for optional `weight_kg`, `set_index` and `rpe` on timed segments, plus session `rpe`. A recorded zero is retained. Missing values stay absent. A segment can span multiple sets.
+
+`list_metrics` returns a short `hevy_detail` status for each recent Hevy workout. Use `list_workouts` or `get_workout_details` for the full object with `source`, `status`, `rows` and counts of rows with repetitions, weight, set index and effort. Rest and pause segments are excluded from coverage.
+
+| Status | What the source supplied |
+| --- | --- |
+| `session_only` | Timing with no exercise segments |
+| `no_reps_recorded` | Exercise segments without positive repetition counts |
+| `no_load_recorded` | Some repetitions and no weights |
+| `partial_reps_or_load` | Incomplete repetitions or weights, or omitted segments |
+| `reps_and_load` | Every exercise segment has repetitions and a recorded weight |
+| `exported_sets` | Rows from a workout export. Check the field counts for missing values |
+
+The phone shows a review prompt for incomplete Health Connect workouts after sync. Bodyweight and timed exercises can legitimately lack a load or repetition count. A matching workout export clears the prompt. Read `sets` for the exported rows and `segments` for timed exercise intervals. Counting both as sets would double-count activity.
+
 **Workout exports.** The optional [history import](../README.md#bring-in-older-workouts-and-lifting-sets) reads the Hevy workout CSV on Android. The phone validates the file before uploading one day at a time. Files can contain up to 12 MiB and 50,000 set rows. Times without an offset use the configured reporting zone. An interrupted upload can be retried.
 
 Each exported workout is stored inside the encrypted Hevy day. A repeat import with the same start time updates the sets, leaving other workouts and the measurement block intact. The server combines a unique Health Connect session with an export when both endpoints agree to the exported precision. It keeps unmatched workouts separate. Removing a session from Health Connect or omitting it from a later CSV leaves the independently imported history in place.
@@ -176,4 +193,4 @@ With the Android debug app and test package installed on one USB device, run thi
 HB_TEST_ADB="$ANDROID_HOME/platform-tools/adb" go test -race -count=1 -run TestAndroidRoundTrip .
 ```
 
-The fixture uses an in-memory Health Connect double, an isolated SQLite store, temporary tokens and two ephemeral USB mappings. It sends fictional Zepp and Hevy records through the phone uploader and verifies both MCP servers, including heart-rate attribution, repetitions and calorie isolation. No real permissions, phone sync settings or health records are used.
+The fixture uses an in-memory Health Connect double, an isolated SQLite store, temporary tokens and two ephemeral USB mappings. It sends fictional Zepp and Hevy records through the phone uploader and verifies both MCP servers, including heart-rate attribution, optional lifting fields, repeated imports and calorie isolation. No real permissions, phone sync settings or health records are used.

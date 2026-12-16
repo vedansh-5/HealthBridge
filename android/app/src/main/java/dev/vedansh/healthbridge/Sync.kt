@@ -127,17 +127,19 @@ internal object Sync {
             fun current() = prefs.isCurrent(version) && prefs.canImportHevy && history.zone == prefs.zone
             check(current())
             val snapshots = history.snapshots(Instant.now())
+            val review = prefs.reviewHevy()
             withUpload(prefs, ::current) { send ->
                 for (snapshot in snapshots) {
                     currentCoroutineContext().ensureActive()
                     check(current())
                     send(snapshot.toString())
+                    review.record(snapshot)
                 }
             }
             synchronized(this@Sync) {
                 check(current())
                 // An import must never advance the primary or Health Connect change cursors.
-                prefs.importedHevy()
+                prefs.reviewedHevy(review, imported = true)
             }
         }
     }
@@ -178,7 +180,8 @@ internal object Sync {
             var hevyError: Exception? = null
             val hevy = if (prefs.hevyEnabled && current()) {
                 try {
-                    hc.hevyUpdate(prefs.hevyState(), zone, granted, workoutsOnly, rebuild)
+                    hc.hevyUpdate(prefs.hevyState(), zone, granted, workoutsOnly, rebuild,
+                        details = HevyDetails.create(context))
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
@@ -210,6 +213,8 @@ internal object Sync {
             }
 
             val uploading = primary || !hevy?.days.isNullOrEmpty()
+            val review = if (uploading && prefs.canImportHevy && (source == HEVY || !hevy?.days.isNullOrEmpty()))
+                prefs.reviewHevy() else null
             if (uploading) withUpload(prefs, ::current) { send ->
                 if (primary) {
                     if (rebuild && current()) prefs.resumeFrom(first)
@@ -217,10 +222,12 @@ internal object Sync {
                     for (batch in syncBatches(start, today, changedDates, batchSize)) {
                         currentCoroutineContext().ensureActive()
                         if (!current()) return@withUpload
-                        val days = hc.snapshots(source, zone, batch.first, batch.last, granted, detail = scope)
+                        val days = hc.snapshots(source, zone, batch.first, batch.last, granted, detail = scope,
+                            hevy = if (source == HEVY && scope != DetailScope.SUMMARY) HevyDetails.create(context) else null)
                         for (day in days) {
                             verifyGrants()
                             send(day.toString())
+                            if (source == HEVY) review?.record(day)
                             if (!workoutsOnly) {
                                 val next = LocalDate.parse(day.getString("day")).plusDays(1)
                                 synchronized(this@Sync) { if (current()) prefs.resumeFrom(next) }
@@ -231,6 +238,7 @@ internal object Sync {
                 for (day in hevy?.days.orEmpty()) {
                     verifyGrants()
                     send(day.toString())
+                    review?.record(day)
                 }
             }
 
@@ -238,9 +246,10 @@ internal object Sync {
                 if (current()) {
                     val local = localTime()
                     // On an interrupted transfer the old change cursors remain usable for retry.
+                    if (review != null) prefs.reviewedHevy(review)
                     if (hevy != null) {
                         val hasDays = hevy.checkpoint.getJSONObject("days").length() > 0
-                        val status = if (hasDays) "Hevy checked · $local" else "No Hevy sessions in Health Connect yet"
+                        val status = if (hasDays) "Health Connect checked · $local" else "No Hevy sessions in Health Connect · $local"
                         prefs.hevyChecked(hevy.checkpoint, status)
                     }
                     if (changes != null) prefs.workoutChecked(changes.nextToken, local)

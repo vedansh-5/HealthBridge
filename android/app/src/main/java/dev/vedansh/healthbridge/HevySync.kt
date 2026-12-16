@@ -35,6 +35,7 @@ internal data class HevyUpdate(
 internal suspend fun HealthConnectClient.hevyUpdate(
     previous: JSONObject, zone: ZoneId, granted: Set<String>, changesOnly: Boolean,
     rebuild: Boolean = false, now: Instant = Instant.now(),
+    details: HevyDetails? = null,
 ): HevyUpdate {
     if (exerciseAccess !in granted) throw SecurityException("Exercise read permission required")
     val energy = energyAccess in granted
@@ -48,7 +49,9 @@ internal suspend fun HealthConnectClient.hevyUpdate(
     val sameGrants = previous.has("energy") && previous.optBoolean("energy") == energy &&
         previous.optBoolean("history") == history
     var cursor = previous.optString("cursor").takeIf { sameGrants && it.isNotBlank() }
-    var changed = !changesOnly || rebuild || cursor == null
+    val due = previous.optLong("recheck_after")
+    val revisit = due in 1..now.epochSecond
+    var changed = !changesOnly || rebuild || cursor == null || revisit || previous.optInt("format") != 2
     if (cursor != null) {
         do {
             val page = getChanges(requireNotNull(cursor))
@@ -68,25 +71,41 @@ internal suspend fun HealthConnectClient.hevyUpdate(
     }
     // Take the token before reading so concurrent edits are picked up on the next run.
     val next = JSONObject().put("cursor", cursor ?: getChangesToken(ChangesTokenRequest(types, hevyOrigin)))
-        .put("energy", energy).put("history", history)
+        .put("energy", energy).put("history", history).put("format", 2)
     if (!changed) {
+        if (due > 0) next.put("recheck_after", due)
         next.put("checked_day", previous.optString("checked_day"))
         return HevyUpdate(emptyList(), next.put("days", old))
     }
 
     val workouts = sortedMapOf<LocalDate, JSONArray>()
     val spans = mutableMapOf<LocalDate, LocalDate>()
+    val retryDates = mutableSetOf<LocalDate>()
+    var recheck: Long? = null
     val samples = WorkoutSamples(DetailScope.WORKOUTS, zone, first, today)
     forEachRecord(ExerciseSessionRecord::class, from, now, hevyOrigin) { record ->
         val session = record as ExerciseSessionRecord
         if (session.metadata.dataOrigin.packageName == HEVY && session.startTime >= from &&
-            session.startTime < now && session.endTime <= now) {
+            session.startTime < now) {
             val day = session.startTime.atZone(zone).toLocalDate()
+            // Revisit recent sessions once on the existing schedule. Watch readings
+            // may arrive after the workout, without a change to the Hevy record.
+            val ready = session.endTime.epochSecond + 15 * 60
+            if (ready > now.epochSecond && session.endTime <= now.plusSeconds(86400)) {
+                recheck = minOf(recheck ?: ready, ready)
+            } else if (revisit && ready in due..now.epochSecond) {
+                retryDates.add(day)
+            }
+            if (session.endTime > now) return@forEachRecord
             val through = session.endTime.plusSeconds(WorkoutSamples.RECOVERY_WINDOW_SECONDS).atZone(zone).toLocalDate()
             spans[day] = maxOf(spans[day] ?: day, minOf(today, through))
-            workouts.getOrPut(day) { JSONArray() }.put(workoutSession(session, samples))
+            val payload = workoutSession(session, samples)
+            details?.include(session, payload)
+            workouts.getOrPut(day) { JSONArray() }.put(payload)
         }
     }
+    recheck?.let { next.put("recheck_after", it) }
+    details?.finish()
     if (energy && workouts.isNotEmpty()) {
         forEachRecord(TotalCaloriesBurnedRecord::class, from, now, hevyOrigin) { record ->
             if (record.metadata.dataOrigin.packageName == HEVY) samples.totalCalories(record as TotalCaloriesBurnedRecord)
@@ -115,12 +134,14 @@ internal suspend fun HealthConnectClient.hevyUpdate(
         val row = JSONObject().put("version", 1).put("source", HEVY).put("zone", zone.id)
             .put("day", key).put("checked", JSONArray().put("workouts")).put("metrics", metrics)
         samples.attach(date, row)
+        var send = true
         if (date in present) {
             val hash = Base64.encodeToString(digest.digest(row.toString().toByteArray()), Base64.NO_WRAP)
             updated.put(key, hash)
-            if (!rebuild && hash == old.optString(key)) continue
+            send = rebuild || hash != old.optString(key)
         }
-        days.add(row.put("captured_at", now.toString()))
+        if (send) days.add(row.put("captured_at", now.toString()))
+        else if (date !in retryDates) continue
         val end = spans[date] ?: continue
         var day = date
         while (day <= end) {

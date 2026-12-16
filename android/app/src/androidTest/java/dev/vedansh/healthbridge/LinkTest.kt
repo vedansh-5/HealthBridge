@@ -44,7 +44,10 @@ class LinkTest {
         Sync.upload(uploadAddress(origin), upload, days.single().toString()) { true }
 
         val gym = hevyFixture(end.plusSeconds(60))
-        val update = gym.hevyUpdate(JSONObject(), zone, hevyTestGrants, changesOnly = false)
+        val details = if (HevyDetails.supported()) HevyDetails { ids ->
+            listOf(strengthFixture(ids.single(), end.plusSeconds(60)))
+        } else null
+        val update = gym.hevyUpdate(JSONObject(), zone, hevyTestGrants, changesOnly = false, details = details)
         Sync.upload(uploadAddress(origin), upload, update.days.single().toString()) { true }
 
         val csv = """title,start_time,end_time,exercise_title,set_index,set_type,weight_kg,reps,distance_km,duration_seconds,rpe
@@ -59,6 +62,7 @@ class LinkTest {
         try {
             val endpoint = session.start()
             val fixture = JSONObject().put("port", URI(endpoint).port).put("token", session.token)
+                .put("advanced", details != null)
             Sync.upload("$origin/test/phone", upload, fixture.toString()) { true }
         } finally {
             session.stop()

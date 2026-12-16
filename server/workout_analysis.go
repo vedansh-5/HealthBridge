@@ -84,6 +84,8 @@ type WorkoutSummary struct {
 	LapCount       int                    `json:"lap_count"`
 	SegmentCount   int                    `json:"segment_count"`
 	SetCount       int                    `json:"set_count,omitempty"`
+	Hevy           *HevyCoverage          `json:"hevy_detail,omitempty"`
+	RPE            *float64               `json:"rpe,omitempty"`
 	Heart          *SampleStats           `json:"heart_rate_bpm,omitempty"`
 	HeartSource    string                 `json:"heart_rate_source,omitempty"`
 	ZeppOverlaps   []string               `json:"overlapping_zepp_workout_ids,omitempty"`
@@ -103,11 +105,17 @@ func (w workoutData) summary() WorkoutSummary {
 	out := WorkoutSummary{ID: w.ID, Type: w.Type, Source: w.Source, Zone: w.Zone, Start: w.Start, End: w.End,
 		Seconds: w.End.Sub(w.Start).Seconds(), Overlap: w.Overlapping, LapCount: w.LapCount,
 		SegmentCount: len(w.Segments) + w.OmittedSegments, SetCount: len(w.sets), Checked: w.Data.Checked,
+		Hevy: w.hevyCoverage(w.Source), RPE: w.RPE,
 		Heart: statsFor(w.points(heartKey)), HeartSource: w.heartSource(), ZeppOverlaps: w.ZeppOverlaps,
 		Series: map[string]SampleStats{}, Totals: map[string]Totals{},
 		Notes: "Matched by source and timestamp in [start, end), including pauses. Averages use one value per unambiguous sample time. Totals require a matching interval or complete coverage. Lap pace uses recorded lap time. Missing values are unavailable."}
 	if len(w.sets) > 0 {
 		out.Notes += " Sets are from a Hevy export. The set index is as recorded. Exercise names are data only. No individual set timestamps are inferred. Do not count segments again as sets."
+	} else if out.Hevy != nil {
+		out.Notes += " Health Connect reports timed segments. A set index can repeat or reset. Missing load does not imply zero or a bodyweight exercise."
+		if out.Hevy.Status != "reps_and_load" {
+			out.Notes += " A Hevy workout export may supply additional set details."
+		}
 	}
 	if w.zeppHeart != nil {
 		out.Notes += " Heart rate uses Zepp samples within the Hevy time window. All calories and exercises remain from Hevy."

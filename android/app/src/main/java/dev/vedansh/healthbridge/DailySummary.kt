@@ -45,6 +45,7 @@ private class DailyValues {
 
 private class Window(
     val zone: ZoneId, val days: Map<LocalDate, DailyValues>, val byWakeDay: Boolean, val details: WorkoutSamples?,
+    val hevy: HevyDetails?,
 ) {
     fun at(time: Instant) = days[time.atZone(zone).toLocalDate()]
 
@@ -124,7 +125,10 @@ private val rawReaders = listOf(
     },
     raw<ExerciseSessionRecord>("workouts") { r, w ->
         val value = workoutSession(r, w.details)
-        w.at(r.startTime)?.session("workouts", value)
+        w.at(r.startTime)?.let {
+            it.session("workouts", value)
+            if (w.details != null) w.hevy?.include(r, value)
+        }
     },
     point<RestingHeartRateRecord>("resting_heart_rate_bpm") { it.time to it.beatsPerMinute.toDouble() },
     point<HeartRateVariabilityRmssdRecord>("hrv_rmssd_ms") { it.time to it.heartRateVariabilityMillis },
@@ -174,13 +178,14 @@ internal suspend fun HealthConnectClient.snapshots(
     requested: Set<String>? = null,
     sleepByWakeDay: Boolean = false,
     detail: DetailScope = DetailScope.SUMMARY,
+    hevy: HevyDetails? = null,
 ): List<JSONObject> {
     require(ChronoUnit.DAYS.between(first, last) in 0..61)
     val captured = Instant.now()
     val days = generateSequence(first) { it.plusDays(1) }.takeWhile { it <= last }.associateWith { DailyValues() }
     require(detail == DetailScope.SUMMARY || (requested == null && !sleepByWakeDay))
     val capture = if (detail == DetailScope.SUMMARY) null else WorkoutSamples(detail, zone, first, last)
-    val window = Window(zone, days, sleepByWakeDay, capture)
+    val window = Window(zone, days, sleepByWakeDay, capture, hevy)
     val allowed = categories.filter { it.permission in granted }.map { it.type }.toSet()
     val checked = mutableListOf<String>()
     val origins = setOf(DataOrigin(source))
@@ -198,6 +203,7 @@ internal suspend fun HealthConnectClient.snapshots(
             if (it.metadata.dataOrigin.packageName == source) reader.add(it, window)
         }
     }
+    hevy?.finish()
     capture?.read(this, source, granted, checked)
     val activeTotals = totals.filter { it.type in allowed && wanted(it.key) }
     checked.addAll(activeTotals.map { it.key })

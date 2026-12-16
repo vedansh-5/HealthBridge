@@ -78,9 +78,10 @@ func (t *WorkoutTotal) include(v Session) {
 
 type Workout struct {
 	Session
-	ID       string  `json:"workout_id"`
-	Seconds  float64 `json:"elapsed_seconds"`
-	SetCount int     `json:"set_count,omitempty"`
+	ID       string        `json:"workout_id"`
+	Seconds  float64       `json:"elapsed_seconds"`
+	SetCount int           `json:"set_count,omitempty"`
+	Hevy     *HevyCoverage `json:"hevy_detail,omitempty"`
 }
 
 type WorkoutList struct {

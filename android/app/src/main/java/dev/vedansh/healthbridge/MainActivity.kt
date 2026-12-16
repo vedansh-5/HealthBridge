@@ -55,6 +55,8 @@ open class MainActivity : ComponentActivity() {
     private lateinit var status: TextView
     private lateinit var preview: Button
     private lateinit var syncNow: Button
+    private lateinit var hevyReview: LinearLayout
+    private lateinit var hevyReviewText: TextView
     private var manualSync: Job? = null
     private lateinit var compare: MaterialSwitch
     private lateinit var comparison: TextView
@@ -96,7 +98,10 @@ open class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         if (::source.isInitialized && !previewBack.isEnabled) source.text = sourceLabel(reportSource)
-        if (::syncNow.isInitialized) syncNow.visibility = if (SyncSettings(this).enabled) View.VISIBLE else View.GONE
+        if (::syncNow.isInitialized) {
+            syncNow.visibility = if (SyncSettings(this).enabled) View.VISIBLE else View.GONE
+            refreshHevyReview()
+        }
     }
 
     override fun onStop() {
@@ -188,6 +193,20 @@ open class MainActivity : ComponentActivity() {
             visibility = if (SyncSettings(context).enabled) View.VISIBLE else View.GONE
             isEnabled = manualSync?.isActive != true
         }
+        hevyReview = view.panel().apply {
+            label("Hevy workout details", 18f)
+            hevyReviewText = hint("")
+            action("Review Hevy history", icon = R.drawable.ic_calendar) {
+                startActivity(Intent(this@MainActivity, HevyImportActivity::class.java))
+            }
+        }
+        refreshHevyReview()
+    }
+
+    private fun refreshHevyReview() {
+        val notice = SyncSettings(this).hevyNotice
+        hevyReview.visibility = if (notice == null) View.GONE else View.VISIBLE
+        hevyReviewText.text = notice.orEmpty()
     }
 
     private fun syncRecent() {
@@ -199,6 +218,7 @@ open class MainActivity : ComponentActivity() {
         manualSync = lifecycleScope.launch {
             try {
                 Sync.run(this@MainActivity, background = false)
+                refreshHevyReview()
                 if (!previewBack.isEnabled) status.text = settings.status
             } catch (e: CancellationException) {
                 throw e

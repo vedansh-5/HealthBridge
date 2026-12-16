@@ -31,6 +31,9 @@ class SyncActivity : ComponentActivity() {
     private var origin: EditText? = null
     private var credential: EditText? = null
     private val controls = mutableListOf<View>()
+    private val importHevy = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) {
+        if (prefs.enabled) render()
+    }
 
     private val permissions = registerForActivityResult(PermissionController.createRequestPermissionResultContract()) {
         status.text = "Permission choices saved."
@@ -130,9 +133,13 @@ class SyncActivity : ComponentActivity() {
             }
             if (prefs.canImportHevy) view.panel().apply {
                 label("Hevy history", 18f)
+                prefs.hevyNotice?.let { notice ->
+                    label(notice, 16f)
+                    hint("Health Connect may omit lifting details. If you logged them, share your workout export from Hevy.")
+                }
                 hint(prefs.lastHevyImport ?: "Add workouts saved before Health Connect was connected.")
                 controls += action("Import Hevy history", icon = R.drawable.ic_calendar) {
-                    startActivity(Intent(this@SyncActivity, HevyImportActivity::class.java))
+                    importHevy.launch(Intent(this@SyncActivity, HevyImportActivity::class.java))
                 }
             }
         }

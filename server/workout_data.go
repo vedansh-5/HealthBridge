@@ -53,7 +53,8 @@ func identifyWorkouts(d Snapshot, loc *time.Location) []Workout {
 				v.Segments[i].End = &through
 			}
 		}
-		items = append(items, Workout{ID: fmt.Sprintf("%s_%x", d.Day, sum[:12]), Session: v, Seconds: v.End.Sub(v.Start).Seconds(), SetCount: len(v.sets)})
+		items = append(items, Workout{ID: fmt.Sprintf("%s_%x", d.Day, sum[:12]), Session: v, Seconds: v.End.Sub(v.Start).Seconds(),
+			SetCount: len(v.sets), Hevy: v.hevyCoverage(d.Source)})
 	}
 	slices.SortStableFunc(items, func(a, b Workout) int { return a.Start.Compare(b.Start) })
 	return items

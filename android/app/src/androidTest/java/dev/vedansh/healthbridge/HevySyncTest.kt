@@ -98,6 +98,20 @@ class HevySyncTest {
         assertTrue(hc.hevyUpdate(regular.checkpoint, zone, hevyTestGrants, true, now = now).days.isEmpty())
     }
 
+    @Test fun lateWatchRecoveryRefreshesOnceWithoutDuplicatingHevy() = runBlocking {
+        val hc = hevyFixture(start)
+        val first = hc.hevyUpdate(JSONObject(), zone, hevyTestGrants, true, now = start.plusSeconds(601))
+        assertEquals(1, first.days.size)
+        val early = hc.hevyUpdate(first.checkpoint, zone, hevyTestGrants, true, now = start.plusSeconds(900))
+        assertTrue(early.days.isEmpty() && early.workoutDates.isEmpty())
+        val late = hc.hevyUpdate(early.checkpoint, zone, hevyTestGrants, true, now = start.plusSeconds(1550))
+        assertEquals(first.workoutDates, late.workoutDates)
+        assertEquals(2, late.workoutDates.size)
+        assertTrue(late.days.isEmpty())
+        val done = hc.hevyUpdate(late.checkpoint, zone, hevyTestGrants, true, now = start.plusSeconds(2540))
+        assertTrue(done.days.isEmpty() && done.workoutDates.isEmpty())
+    }
+
     @Test fun lateCaloriesSyncAndDeletedSessionsClear() = runBlocking {
         val hc = hevyFixture(start, includeEnergy = false)
         val regular = hc.hevyUpdate(JSONObject(), zone, hevyTestGrants, false, now = now)

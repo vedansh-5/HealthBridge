@@ -47,8 +47,12 @@ class HevyImportActivity : ComponentActivity() {
             body.action("Close") { finish() }
             return
         }
-        body.hint("In Hevy, choose Export data → Export workouts. Share the CSV with HealthBridge or choose a saved file here.")
+        prefs.hevyNotice?.let { body.label(it, 16f) }
+        body.hint("In Hevy, open Profile → Settings → Export & Import Data → Export Data → Export Workouts. Share the CSV with HealthBridge or choose a saved file here.")
         status = body.hint(message ?: "You can review the counts before sending anything.")
+        packageManager.getLaunchIntentForPackage(HEVY)?.let { launch ->
+            body.action("Open Hevy") { startActivity(launch) }
+        }
         body.action("Choose workout CSV", primary = true) { pick.launch(arrayOf("*/*")) }
     }
 
